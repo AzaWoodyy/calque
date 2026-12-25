@@ -26,7 +26,7 @@ blood run calque.bundle.main -- install   # installs it, starts it now and at ea
 
 Pasting into the app you came from needs the Accessibility permission; without it, ⏎ only copies. By default the app is signed ad hoc and the permission only holds for one build: `install` clears the old one, and macOS asks again at the first paste.
 
-To keep the permission from one build to the next, create a certificate once: Keychain Access › Certificate Assistant › Create a Certificate…, named `Calque Local Signing`, of type Code Signing. `calque.bundle.main` then signs with it.
+To keep the permission from one build to the next, create a certificate once: Keychain Access › Certificate Assistant › Create a Certificate…, named `Calque Local Signing`, of type Code Signing. `calque.bundle.main` then signs with it. At the first build, choose Always Allow when macOS asks for the key; at the first install, give the permission one last time. The other side of it: a program running under your account could sign itself as Calque with that key and get the same permission.
 
 ## Work on it
 

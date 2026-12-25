@@ -49,7 +49,7 @@ priv fn sh(name: str, args: [str]) needs { std.sys.Process } fails { std.sys.IoE
     let cmd = std.sys.command(name)
     for a in args { std.sys.arg(mut cmd, a) }
     let out = std.sys.Process.run_status(cmd)?
-    if !(out.status is .Code { code: 0 }) { fail Failed { what: "$name ${std.text.join(args.to_vec(), " ")}" } }
+    if !(out.status is .Code { code: 0 }) { fail Failed { what: "$name ${std.text.join(args.to_vec(), " ")}\n${out.stderr.trim()}" } }
 }
 
 /// What a program prints; empty when it fails.
@@ -133,7 +133,8 @@ priv fn make_icon() needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoErro
     std.sys.Fs.remove_tree(set)?
 }
 
-priv fn make() needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, image.Error, Failed } {
+/// Returns who signed it.
+priv fn make() -> str needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, image.Error, Failed } {
     if std.sys.Fs.exists(APP)? { std.sys.Fs.remove_tree(APP)? }
     std.sys.Fs.make_dir_all("$APP/Contents/MacOS")?
     std.sys.Fs.make_dir_all("$APP/Contents/Resources")?
@@ -142,7 +143,8 @@ priv fn make() needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, im
     sh("cp", ["-R", "fonts", "$APP/Contents/Resources/Fonts"])?
     make_icon()?
     let signer = if told("security", ["find-certificate", "-c", SIGNER])?.is_empty() { "-" } else { SIGNER }
-    sh("codesign", ["--force", "--sign", signer, "--identifier", ID, APP])?
+    sh("codesign", ["--force", "--sign", signer.clone(), "--identifier", ID, APP])?
+    if signer == SIGNER { "signed by $SIGNER" } else { "signed ad hoc" }
 }
 
 /// macOS ties the permission to press keys in other apps to the signature, and an ad hoc one is new
@@ -175,8 +177,8 @@ priv fn install(home: str, uid: str) needs { std.sys.Fs, std.sys.Process, std.sy
 pub fn main() -> u8 {
     provide { std.sys.Host } {
         try {
-            make()?
-            std.sys.Stdio.eprintln("made $APP")
+            let signed = make()?
+            std.sys.Stdio.eprintln("made $APP, $signed")
             if std.sys.Env.arg(0) == .Some("install") {
                 let home = std.sys.Env.var("HOME") ?? ""
                 let who = std.sys.command("id")
