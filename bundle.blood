@@ -134,6 +134,12 @@ priv fn install(home: str, uid: str) needs { std.sys.Fs, std.sys.Process, std.sy
     }
     if std.sys.Fs.exists(INSTALLED)? { std.sys.Fs.remove_tree(INSTALLED)? }
     sh("cp", ["-R", APP, INSTALLED])?
+    // macOS ties the Accessibility permission to the exact build. The old entry would stay ticked in
+    // the settings and do nothing, and keep macOS from asking again.
+    try { sh("tccutil", ["reset", "Accessibility", ID])? } catch {
+        Failed { .. } => std.sys.Stdio.eprintln("the old Accessibility permission stays: remove Calque from the list by hand")
+        _ => ?
+    }
     std.sys.Fs.make_dir_all("$home/Library/LaunchAgents")?
     std.sys.Fs.write(agent, std.bytes.of_str(AGENT))?
     sh("launchctl", ["bootstrap", "gui/$uid", agent])?

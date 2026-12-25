@@ -24,7 +24,7 @@ blood run calque.bundle.main              # makes dist/Calque.app
 blood run calque.bundle.main -- install   # installs it, starts it now and at each login
 ```
 
-Pasting into the app you came from needs the Accessibility permission; without it, ⏎ only copies. The app is signed ad hoc, so macOS asks for that permission again after each new build: remove Calque from the list, then add it back.
+Pasting into the app you came from needs the Accessibility permission; without it, ⏎ only copies. The app is signed ad hoc, so the permission only holds for one build: `install` clears the old one, and macOS asks again at the first paste.
 
 ## Work on it
 
