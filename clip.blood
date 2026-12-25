@@ -1,5 +1,5 @@
 /// What a clip is: its kind, its fields, and the pure functions that recognise and label it.
-namespace presse
+namespace calque
 
 @derive(Copy, Eq, Show)
 pub enum Kind { Text, Link, Image, Color, Code, Command, Markdown, File }

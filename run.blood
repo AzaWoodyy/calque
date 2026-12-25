@@ -1,5 +1,5 @@
 /// The window: opens it hidden, listens to ⌘⇧V, watches the pasteboard and feeds it images.
-namespace presse
+namespace calque
 
 /// The V key.
 const HOTKEY_CODE: u32 = 9
@@ -84,7 +84,7 @@ pub fn run(dir: str, move plan: Plan) -> bool needs { ui.WindowHost, Board, Desk
     let next_step: u64 = 0
     let rest: u64 = 0
     while r.next(mut s, { s, mut sh =>
-        sh.window_with(ui.app.MAIN, "Presse", spec(s))
+        sh.window_with(ui.app.MAIN, "Calque", spec(s))
         sh.on_change() { info => .Focus(info.focused) }
         sh.every("poll", std.time.millis(POLL_MS), .Tick)
         sh.every("prune", std.time.millis(PRUNE_MINUTES * 60_000), .Prune)

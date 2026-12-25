@@ -1,5 +1,5 @@
 /// The date groups of the list and how a moment is written.
-namespace presse
+namespace calque
 
 @derive(Copy, Eq, Show)
 pub enum Group { Pinned, Today, Yesterday, Week, Month, LastMonth }

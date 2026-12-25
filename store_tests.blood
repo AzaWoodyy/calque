@@ -1,6 +1,6 @@
-namespace presse
+namespace calque
 
-const DIR: str = "/presse"
+const DIR: str = "/calque"
 const NOW: i64 = 1_790_000_000_000
 
 priv fn ready() needs { sql.Db, std.sys.Fs } fails { sql.Error, std.sys.IoError } {

@@ -1,6 +1,6 @@
 /// The panel: the search on top, the list on the left, the selected clip on its card on the right.
 /// Everything lies on one sheet of glass, with no line between the parts.
-namespace presse
+namespace calque
 
 pub const HOTKEY: u32 = 1
 const LIST_W: f32 = 300.0

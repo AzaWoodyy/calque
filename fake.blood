@@ -1,5 +1,5 @@
 /// A Mac that is not there: a pasteboard and a desktop in memory, for the tests and the demo.
-namespace presse
+namespace calque
 
 pub struct FakeState {
     pub count: i64 = 0

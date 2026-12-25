@@ -1,6 +1,6 @@
 /// Where the history lives: one SQLite file for the clips, one folder for the images.
 /// Each clip is kept once; copying it again moves it to the top.
-namespace presse
+namespace calque
 
 const SCHEMA: str = "CREATE TABLE IF NOT EXISTS clips(id INTEGER PRIMARY KEY, hash TEXT NOT NULL UNIQUE, kind TEXT NOT NULL, text TEXT NOT NULL, html BLOB NOT NULL, rtf BLOB NOT NULL, bytes INTEGER NOT NULL, source TEXT NOT NULL, source_path TEXT NOT NULL, page TEXT NOT NULL, image TEXT NOT NULL, w INTEGER NOT NULL, h INTEGER NOT NULL, at INTEGER NOT NULL, copies INTEGER NOT NULL, pinned INTEGER NOT NULL); CREATE INDEX IF NOT EXISTS clips_at ON clips(at);"
 

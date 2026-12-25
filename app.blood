@@ -1,5 +1,5 @@
 /// What the panel shows and what each key does to it. `update` is the only writer.
-namespace presse
+namespace calque
 
 pub const PANEL_W: f32 = 780.0
 pub const PANEL_H: f32 = 520.0

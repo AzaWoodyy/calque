@@ -1,8 +1,8 @@
-/// Presse: a clipboard history for macOS, written entirely in Blood.
+/// Calque: a clipboard history for macOS, written entirely in Blood.
 Package {
-    name: "presse"
+    name: "calque"
     version: "0.1.0"
-    entry: "presse.main"
+    entry: "calque.main"
     toolchain: "0.0.23"
     deps: [
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }

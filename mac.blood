@@ -1,6 +1,6 @@
-/// The parts of macOS that Presse talks to: the pasteboard (`Board`) and the desktop (`Desk`).
+/// The parts of macOS that Calque talks to: the pasteboard (`Board`) and the desktop (`Desk`).
 /// Everything else in the app sees only these two services, so a test can stand in for the Mac.
-namespace presse
+namespace calque
 
 /// A clip as it goes in or out of the pasteboard.
 @derive(Eq, Show)

@@ -1,4 +1,4 @@
-namespace presse
+namespace calque
 
 test "links are single tokens with a scheme or www" {
     assert classify("https://github.com/anomalyco/blood") == .Link

@@ -1,4 +1,4 @@
-# Presse
+# Calque
 
 A clipboard history for macOS, written entirely in [Blood](https://github.com/anomalyco/blood).
 
@@ -12,21 +12,21 @@ A clipboard history for macOS, written entirely in [Blood](https://github.com/an
 | ⌘P, ⌘O, ⌘⌫ | Pin, open, delete |
 | Esc | Close the menu, clear the search, then close |
 
-Passwords that an app marks as concealed or transient are never stored. Everything stays on the Mac, in `~/Library/Application Support/Presse`.
+Passwords that an app marks as concealed or transient are never stored. Everything stays on the Mac, in `~/Library/Application Support/Calque`.
 
 ## Build and install
 
 ```sh
-blood build presse.main -o presse
-blood run presse.bundle.main              # makes dist/Presse.app
-blood run presse.bundle.main -- install   # installs it, starts it now and at each login
+blood build calque.main -o calque
+blood run calque.bundle.main              # makes dist/Calque.app
+blood run calque.bundle.main -- install   # installs it, starts it now and at each login
 ```
 
-Pasting into the app you came from needs the Accessibility permission; without it, ⏎ only copies. The app is signed ad hoc, so macOS asks for that permission again after each new build: remove Presse from the list, then add it back.
+Pasting into the app you came from needs the Accessibility permission; without it, ⏎ only copies. The app is signed ad hoc, so macOS asks for that permission again after each new build: remove Calque from the list, then add it back.
 
 ## Work on it
 
 ```sh
 blood test
-blood build presse.demo.main -o /tmp/presse-demo && /tmp/presse-demo -   # the panel with sample clips
+blood build calque.demo.main -o /tmp/calque-demo && /tmp/calque-demo -   # the panel with sample clips
 ```

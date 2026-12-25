@@ -3,8 +3,8 @@
 ///
 /// `-` in place of the picture leaves the panel open.
 ///
-///     presse-demo SHOT.png [light] [untrusted] [empty] [menu] [select KIND] [search WORDS]
-namespace presse.demo
+///     calque-demo SHOT.png [light] [untrusted] [empty] [menu] [select KIND] [search WORDS]
+namespace calque.demo
 
 const SAFARI: (str, str) = ("Safari", "/Applications/Safari.app")
 const NOTES: (str, str) = ("Notes", "/System/Applications/Notes.app")
@@ -12,7 +12,7 @@ const TERMINAL: (str, str) = ("Terminal", "/System/Applications/Utilities/Termin
 const FINDER: (str, str) = ("Finder", "/System/Library/CoreServices/Finder.app")
 const PREVIEW_APP: (str, str) = ("Aperçu", "/System/Applications/Preview.app")
 
-priv fn from_app(a: (str, str)) -> presse.Source { presse.Source { name: a.0.clone(), path: a.1.clone() } }
+priv fn from_app(a: (str, str)) -> calque.Source { calque.Source { name: a.0.clone(), path: a.1.clone() } }
 
 /// A soft landscape: a sky that fades, a sun and two hills.
 priv fn landscape(w: u32, h: u32) -> Vec<u8> fails { image.Error } {
@@ -49,7 +49,7 @@ priv fn seed(dir: str) needs { sql.Db, std.sys.Fs, std.sys.Clock } fails { sql.E
         (9 * day, "https://developer.apple.com/design/human-interface-guidelines/materials", SAFARI, "")
         (3 * day, "hsl(262, 83%, 66%)", PREVIEW_APP, "")
         (2 * day, "docker compose up -d --build", TERMINAL, "")
-        (day + hour, "fn main() {\n    let name = \"presse\";\n    println!(\"hello {name}\");\n}", TERMINAL, "")
+        (day + hour, "fn main() {\n    let name = \"calque\";\n    println!(\"hello {name}\");\n}", TERMINAL, "")
         (day, "12 rue des Lilas, 69003 Lyon", NOTES, "")
         (5 * hour, "# Réunion produit\n\n- [x] Relire la **maquette**\n- [ ] Choisir la police\n- [ ] Prévenir l’équipe\n\n> Livraison vendredi", NOTES, "")
         (3 * hour, "git log --oneline --graph", TERMINAL, "")
@@ -58,32 +58,32 @@ priv fn seed(dir: str) needs { sql.Db, std.sys.Fs, std.sys.Clock } fails { sql.E
         (2 * minute, "Le presse-papiers garde ce que tu copies pendant un mois, puis l’oublie. Ce que tu épingles reste.", SAFARI, "https://example.com/article")
     ]
     for (ago, text, app, page) in put {
-        let _ = presse.add(dir, presse.Paper { text: text.clone(), page: page.clone() }, from_app(app), now - ago)?
+        let _ = calque.add(dir, calque.Paper { text: text.clone(), page: page.clone() }, from_app(app), now - ago)?
     }
-    let _ = presse.add(dir, presse.Paper { png: landscape(1440, 900)? }, from_app(PREVIEW_APP), now - 40 * minute)?
-    let _ = presse.add(dir, presse.Paper { files: ["/System/Applications/Calendar.app", "/System/Library/CoreServices/Finder.app"] }, from_app(FINDER), now - 4 * hour)?
-    for it in presse.load()? { if it.text.starts_with("12 rue") || it.text.starts_with("docker") { presse.set_pinned(it.id, true)? } }
+    let _ = calque.add(dir, calque.Paper { png: landscape(1440, 900)? }, from_app(PREVIEW_APP), now - 40 * minute)?
+    let _ = calque.add(dir, calque.Paper { files: ["/System/Applications/Calendar.app", "/System/Library/CoreServices/Finder.app"] }, from_app(FINDER), now - 4 * hour)?
+    for it in calque.load()? { if it.text.starts_with("12 rue") || it.text.starts_with("docker") { calque.set_pinned(it.id, true)? } }
 }
 
 pub fn main() -> u8 fails { sql.Error } {
-    provide { ui.WindowHost, presse.FakeMac, std.sys.Host, sql.sqlite.Memory } {
+    provide { ui.WindowHost, calque.FakeMac, std.sys.Host, sql.sqlite.Memory } {
         let args: Vec<str> = []
         let i: u64 = 0
         while std.sys.Env.arg(i) is .Some(a) { args.push(a); i += 1 }
-        if args.is_empty() { std.sys.Stdio.eprintln("usage: presse-demo SHOT.png [light] [untrusted] [empty] [menu] [select KIND] [search WORDS]"); return 2 }
+        if args.is_empty() { std.sys.Stdio.eprintln("usage: calque-demo SHOT.png [light] [untrusted] [empty] [menu] [select KIND] [search WORDS]"); return 2 }
         try {
-            let dir = std.r#test.TempDir.with_prefix("presse-demo")?
+            let dir = std.r#test.TempDir.with_prefix("calque-demo")?
             defer std.r#test.TempDir.close(move dir)?
-            presse.make_dirs(dir.path())?
-            presse.open_store()?
-            let script: Vec<presse.Msg> = []
+            calque.make_dirs(dir.path())?
+            calque.open_store()?
+            let script: Vec<calque.Msg> = []
             let empty = false
             let kind = ""
             for j in 1..args.len() {
                 let next = if j + 1 < args.len() { args[j + 1].clone() } else { "" }
                 match args[j] {
-                    "light" => presse.Fake.set_dark(false)
-                    "untrusted" => presse.Fake.set_trusted(false)
+                    "light" => calque.Fake.set_dark(false)
+                    "untrusted" => calque.Fake.set_trusted(false)
                     "empty" => empty = true
                     "select" => kind = next
                     "search" => script.push(.Search(next))
@@ -92,9 +92,9 @@ pub fn main() -> u8 fails { sql.Error } {
                 }
             }
             if !empty { seed(dir.path())? }
-            for it in presse.load()? { if it.kind.tag() == kind { script.push(.Click(it.id)); break } }
-            let _ = presse.run(dir.path(), presse.Plan { show: true, script, shot: if args[0] == "-" { "" } else { args[0].clone() } })
+            for it in calque.load()? { if it.kind.tag() == kind { script.push(.Click(it.id)); break } }
+            let _ = calque.run(dir.path(), calque.Plan { show: true, script, shot: if args[0] == "-" { "" } else { args[0].clone() } })
             0
-        } catch { _ => { std.sys.Stdio.eprintln("presse-demo: failed"); 1 } }
+        } catch { _ => { std.sys.Stdio.eprintln("calque-demo: failed"); 1 } }
     }
 }

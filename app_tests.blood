@@ -1,4 +1,4 @@
-namespace presse
+namespace calque
 
 /// An app on an empty history (`ready` in store_tests makes it).
 priv fn fresh() -> State needs { sql.Db, std.sys.Fs, std.sys.Clock } fails { sql.Error, std.sys.IoError } {

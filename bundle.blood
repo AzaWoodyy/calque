@@ -1,22 +1,22 @@
-/// Makes `dist/Presse.app` from the built program: its folders, its Info.plist, its icon and its
+/// Makes `dist/Calque.app` from the built program: its folders, its Info.plist, its icon and its
 /// signature. With `install`, puts it in /Applications and starts it now and at each login.
 ///
-///     blood build presse.main -o presse
-///     blood run presse.bundle.main            # makes dist/Presse.app
-///     blood run presse.bundle.main -- install
-namespace presse.bundle
+///     blood build calque.main -o calque
+///     blood run calque.bundle.main            # makes dist/Calque.app
+///     blood run calque.bundle.main -- install
+namespace calque.bundle
 
-const APP: str = "dist/Presse.app"
-const INSTALLED: str = "/Applications/Presse.app"
-const ID: str = "com.azawoodyy.presse"
+const APP: str = "dist/Calque.app"
+const INSTALLED: str = "/Applications/Calque.app"
+const ID: str = "com.azawoodyy.calque"
 
 const INFO: str = r###"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-<key>CFBundleIdentifier</key><string>com.azawoodyy.presse</string>
-<key>CFBundleName</key><string>Presse</string>
-<key>CFBundleExecutable</key><string>Presse</string>
-<key>CFBundleIconFile</key><string>Presse</string>
+<key>CFBundleIdentifier</key><string>com.azawoodyy.calque</string>
+<key>CFBundleName</key><string>Calque</string>
+<key>CFBundleExecutable</key><string>Calque</string>
+<key>CFBundleIconFile</key><string>Calque</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>0.1.0</string>
 <key>CFBundleVersion</key><string>1</string>
@@ -29,8 +29,8 @@ const INFO: str = r###"<?xml version="1.0" encoding="UTF-8"?>
 const AGENT: str = r###"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-<key>Label</key><string>com.azawoodyy.presse</string>
-<key>ProgramArguments</key><array><string>/Applications/Presse.app/Contents/MacOS/Presse</string></array>
+<key>Label</key><string>com.azawoodyy.calque</string>
+<key>ProgramArguments</key><array><string>/Applications/Calque.app/Contents/MacOS/Calque</string></array>
 <key>RunAtLoad</key><true/>
 <key>KeepAlive</key><dict><key>Crashed</key><true/></dict>
 <key>LimitLoadToSessionType</key><string>Aqua</string>
@@ -59,37 +59,44 @@ priv fn inside(x: f64, y: f64, cx: f64, cy: f64, hw: f64, hh: f64, r: f64) -> f6
 priv fn cover(d: f64) -> f64 { std.num.clamp<f64>(d + 0.5, 0.0, 1.0) }
 priv fn mix(a: f64, b: f64, t: f64) -> f64 { a + (b - a) * t }
 
-/// Two sheets of glass, one over the other, on a night-blue tile.
+/// A color laid over another, `a` strong.
+priv fn over(under: (f64, f64, f64), top: (f64, f64, f64), a: f64) -> (f64, f64, f64) {
+    (mix(under.0, top.0, a), mix(under.1, top.1, a), mix(under.2, top.2, a))
+}
+
+/// Two sheets of tracing paper, one over the other, on a blue tile. Drawn on a grid of 100 by 100,
+/// inside the margin macOS leaves around an icon.
 priv fn icon(n: u32) -> image.Image {
+    let white: (f64, f64, f64) = (255.0, 255.0, 255.0)
+    let light: (f64, f64, f64) = (106.0, 165.0, 255.0)
+    let blue: (f64, f64, f64) = (74.0, 98.0, 232.0)
+    let night: (f64, f64, f64) = (43.0, 42.0, 146.0)
     let s = n.to_f64()
+    let unit = s * 0.00804
+    let sin = std.f64.sin(0.1396)
+    let cos = std.f64.cos(0.1396)
     let px: Vec<u8> = Vec.with_capacity<u8>(n.to_u64() * n.to_u64() * 4)
     for iy in 0..n {
         for ix in 0..n {
-            let x = ix.to_f64() + 0.5
-            let y = iy.to_f64() + 0.5
-            let tile = cover(inside(x, y, s / 2.0, s / 2.0, s * 0.402, s * 0.402, s * 0.185))
-            let t = y / s
-            let r = mix(74.0, 18.0, t)
-            let g = mix(132.0, 34.0, t)
-            let b = mix(240.0, 110.0, t)
-            let back = cover(inside(x, y, s * 0.56, s * 0.43, s * 0.17, s * 0.20, s * 0.05)) * 0.38
-            r = mix(r, 255.0, back)
-            g = mix(g, 255.0, back)
-            b = mix(b, 255.0, back)
-            let front = cover(inside(x, y, s * 0.44, s * 0.56, s * 0.17, s * 0.20, s * 0.05)) * 0.90
-            r = mix(r, 255.0, front)
-            g = mix(g, 255.0, front)
-            b = mix(b, 255.0, front)
-            let lines: [(f64, f64); 3] = [(0.47, 0.10), (0.55, 0.10), (0.63, 0.06)]
-            for (row, half) in lines {
-                let line = cover(inside(x, y, s * (0.34 + half), s * row, s * half, s * 0.014, s * 0.014))
-                r = mix(r, 52.0, line)
-                g = mix(g, 96.0, line)
-                b = mix(b, 190.0, line)
+            // From the middle, in units.
+            let x = (ix.to_f64() + 0.5 - s / 2.0) / unit
+            let y = (iy.to_f64() + 0.5 - s / 2.0) / unit
+            let tile = cover(inside(x, y, 0.0, 0.0, 50.0, 50.0, 23.0) * unit)
+            let t = std.num.clamp<f64>(((x + 50.0) * 0.6 + y + 50.0) / 136.0, 0.0, 1.0)
+            let c = if t < 0.55 { over(light, blue, t / 0.55) } else { over(blue, night, (t - 0.55) / 0.45) }
+            // The sheets lean to the left by 8 degrees.
+            let u = x * cos - y * sin
+            let v = x * sin + y * cos
+            let sheets: [(f64, f64, f64); 2] = [(-8.0, -6.0, 0.60), (8.0, 7.0, 0.85)]
+            for (cx, cy, rim) in sheets {
+                let d = inside(u, v, cx, cy, 20.0, 24.0, 8.0)
+                let along = std.num.clamp<f64>(((u - cx + 20.0) / 40.0 + (v - cy + 24.0) / 48.0) / 2.0, 0.0, 1.0)
+                c = over(c, white, cover(d * unit) * mix(0.78, 0.34, along))
+                c = over(c, white, cover((0.4 - std.f64.abs(d)) * unit) * rim)
             }
-            px.push(r.to_u8())
-            px.push(g.to_u8())
-            px.push(b.to_u8())
+            px.push(c.0.to_u8())
+            px.push(c.1.to_u8())
+            px.push(c.2.to_u8())
             px.push((tile * 255.0).to_u8())
         }
     }
@@ -97,14 +104,14 @@ priv fn icon(n: u32) -> image.Image {
 }
 
 priv fn make_icon() needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, image.Error, Failed } {
-    let set = "dist/Presse.iconset"
+    let set = "dist/Calque.iconset"
     std.sys.Fs.make_dir_all(set)?
     let big = icon(1024)
     for side in [16u32, 32, 128, 256, 512] {
         std.sys.Fs.write("$set/icon_${side}x$side.png", image.png_encode(image.resize(big, side, side)?)?)?
         std.sys.Fs.write("$set/icon_${side}x$side@2x.png", image.png_encode(image.resize(big, side * 2, side * 2)?)?)?
     }
-    sh("iconutil", ["-c", "icns", "-o", "$APP/Contents/Resources/Presse.icns", set.clone()])?
+    sh("iconutil", ["-c", "icns", "-o", "$APP/Contents/Resources/Calque.icns", set.clone()])?
     std.sys.Fs.remove_tree(set)?
 }
 
@@ -113,7 +120,7 @@ priv fn make() needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, im
     std.sys.Fs.make_dir_all("$APP/Contents/MacOS")?
     std.sys.Fs.make_dir_all("$APP/Contents/Resources")?
     std.sys.Fs.write("$APP/Contents/Info.plist", std.bytes.of_str(INFO))?
-    sh("cp", ["presse", "$APP/Contents/MacOS/Presse"])?
+    sh("cp", ["calque", "$APP/Contents/MacOS/Calque"])?
     make_icon()?
     sh("codesign", ["--force", "--sign", "-", "--identifier", ID, APP])?
 }
