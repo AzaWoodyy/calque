@@ -4,6 +4,10 @@ A clipboard history for macOS, written entirely in [Blood](https://github.com/an
 
 ⌘C and ⌘V work as usual. ⌘⇧V opens the history: one month of texts, links, images, colors, code, commands, Markdown and files, grouped by day. Pinned clips stay longer than a month.
 
+![The panel, with sample clips](docs/panel.png)
+
+The interface is in French only for now.
+
 | Key | Action |
 |---|---|
 | ⏎ | Paste (⇧⏎ without formatting, ⌘⏎ copy only) |
@@ -14,9 +18,11 @@ A clipboard history for macOS, written entirely in [Blood](https://github.com/an
 
 Passwords that an app marks as concealed or transient are never stored. The history stays on the Mac, in `~/Library/Application Support/Calque`.
 
-A link shows the logo of its site. Calque asks that site for it over https, once, from a separate process. The site learns that someone at your address wants its logo, never which page you copied. A page may name a logo kept on another host, which is then asked too. Links with an address, a port, a login or a local ending such as `.local` are never asked.
+A link shows the logo of its site. Calque asks that site for it over https, once, from a separate process. The site learns that someone at your address wants its logo, never which page you copied. A page may name a logo kept on another host, which is then asked too. Links with an address, a port, a login or a local ending such as `.local` are never asked. The https code is Blood's own and still young: the process that uses it never opens the history.
 
 ## Build and install
+
+You need macOS 26 or later and [Blood](https://github.com/anomalyco/blood) 0.0.23. If another app holds ⌘⇧V, free that shortcut first.
 
 ```sh
 blood build calque.main -o calque
@@ -28,6 +34,15 @@ Pasting into the app you came from needs the Accessibility permission; without i
 
 To keep the permission from one build to the next, create a certificate once: Keychain Access › Certificate Assistant › Create a Certificate…, named `Calque Local Signing`, of type Code Signing. `calque.bundle.main` then signs with it. At the first build, choose Always Allow when macOS asks for the key; at the first install, give the permission one last time. The other side of it: a program running under your account could sign itself as Calque with that key and get the same permission.
 
+To remove Calque:
+
+```sh
+launchctl bootout gui/$(id -u)/com.azawoodyy.calque
+rm -r /Applications/Calque.app ~/Library/LaunchAgents/com.azawoodyy.calque.plist
+tccutil reset Accessibility com.azawoodyy.calque
+rm -r ~/Library/Application\ Support/Calque   # the history itself, pinned clips included
+```
+
 ## Work on it
 
 ```sh
@@ -35,4 +50,6 @@ blood test
 blood build calque.demo.main -o /tmp/calque-demo && /tmp/calque-demo -   # the panel with sample clips
 ```
 
-The text is set in [Geist](https://github.com/vercel/geist-font), under the SIL Open Font License (`fonts/OFL.txt`).
+## License
+
+MIT, see `LICENSE`. The text is set in [Geist](https://github.com/vercel/geist-font), under the SIL Open Font License (`fonts/OFL.txt`).
