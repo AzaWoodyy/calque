@@ -118,7 +118,7 @@ pub fn load() -> Vec<Item> needs { sql.Db } fails { sql.Error } {
         out.push(Item {
             id: r.id
             kind
-            haystack: haystack(kind, text, source, r.page)
+            haystack: haystack(text, source, r.page)
             text
             bytes: r.bytes
             source

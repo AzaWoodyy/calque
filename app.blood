@@ -224,7 +224,7 @@ priv fn State.tick(mut s: State) needs { Board, Desk, sql.Db, std.sys.Fs, std.sy
         .Clip(p) => {
             s.seen = count
             s.empty_tries = 0
-            let source = if p.remote { Source { name: "Autre appareil" } } else { Desk.front() }
+            let source = if p.remote { Source { name: OTHER_DEVICE.clone() } } else { Desk.front() }
             if add(s.dir, p, source, now())? is .Some(_) { s.reload()? }
             s.fetch_icons()
         }

@@ -406,7 +406,7 @@ priv fn notice(s: State, k: Ink, mut v: ui.View<Msg>) {
     if s.note.is_empty() && s.trusted { return }
     v.row("notice", ui.Box { w: .Hug, h: .Fixed(38.0), align: .Center, pad: ui.Insets.xy(PAD - 4.0, 0.0) }) { mut v =>
         if s.note.is_empty() {
-            v.text("why", s.lang.say("La touche Entrée copie sans coller.", "Enter copies without pasting."), ink(mut v, k.soft, font(12.5)))
+            v.text("why", s.lang.say("La touche Entrée copie sans coller.", "Return copies without pasting."), ink(mut v, k.soft, font(12.5)))
             v.rect("gap", ui.Box { w: .Fixed(10.0) })
             button(mut v, "trust", "", s.lang.say("Autoriser Calque à coller…", "Let Calque paste…"), "", .AskTrust, k, k.chosen)
         } else {
@@ -424,7 +424,7 @@ priv fn foot(s: State, at: u64, k: Ink, mut v: ui.View<Msg>) {
             v.rect("gap", ui.Box { w: .Fixed(7.0) })
         }
         let parts: Vec<str> = []
-        if !it.source.name.is_empty() { parts.push(it.source.name.clone()) }
+        if !it.source.name.is_empty() { parts.push(it.source.title(s.lang)) }
         if !it.page.is_empty() { parts.push(host(it.page)) }
         parts.push(s.moments[at].label(s.today, s.lang))
         if it.copies > 1 { parts.push("${it.copies} ${s.lang.say("fois", "times")}") }

@@ -48,10 +48,11 @@ test "markdown, code and json" {
 
 test "search ignores case and accents, and wants every word" {
     let source = Source { name: "Safari" }
-    let it = Item { id: 1, kind: .Text, text: "Épingle à NOURRICE", bytes: 1, source, at: 0, haystack: haystack(.Text, "Épingle à NOURRICE", source, "") }
+    let it = Item { id: 1, kind: .Text, text: "Épingle à NOURRICE", bytes: 1, source, at: 0, haystack: haystack("Épingle à NOURRICE", source, "") }
     assert it.matches(fold("epingle"))
     assert it.matches(fold("nourrice safari"))
-    assert it.matches("textes") && it.matches("texts")
+    // The kind is found by the start of its name, in both languages.
+    assert it.matches("textes") && it.matches("text") && !it.matches("te") && !it.matches("tes")
     assert it.matches("")
     assert !it.matches(fold("epingle chrome"))
     assert fold("ÀÉÎÕÜ Ç ×÷ 日本") == "aeiou c ×÷ 日本"
@@ -76,4 +77,10 @@ test "every kind survives a trip through its tag" {
 
 test "cutting a text never splits a character" {
     assert head("aé", 2) == "a" && head("aé", 3) == "aé"
+}
+
+test "another device is named in the language of the panel" {
+    let source = Source { name: OTHER_DEVICE.clone() }
+    assert source.title(.French) == "Autre appareil" && source.title(.English) == "Other device"
+    assert Source { name: "Safari" }.title(.English) == "Safari"
 }

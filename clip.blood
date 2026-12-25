@@ -28,7 +28,7 @@ pub fn Kind.from_tag(tag: str) -> Kind {
 /// The filter's name, in the plural.
 pub fn Kind.title(k: Kind, l: Lang) -> str {
     match k {
-        .Text => l.say("Textes", "Texts")
+        .Text => l.say("Textes", "Text")
         .Link => l.say("Liens", "Links")
         .Image => "Images"
         .Color => l.say("Couleurs", "Colors")
@@ -58,6 +58,14 @@ pub fn Kind.symbol(k: Kind) -> str {
 pub struct Source {
     pub name: str = ""
     pub path: str = ""
+}
+
+/// How the store names a device whose clip came by Universal Clipboard. It stays as the first
+/// histories have it; `Source.title` is what the panel shows.
+pub const OTHER_DEVICE: str = "Autre appareil"
+
+pub fn Source.title(s: Source, l: Lang) -> str {
+    if s.name == OTHER_DEVICE && s.path.is_empty() { l.say("Autre appareil", "Other device") } else { s.name.clone() }
 }
 
 /// One clip as the list shows it. `text` is cut to `HEAD_BYTES`; the store keeps the whole of it.
@@ -366,8 +374,8 @@ pub fn Item.title(it: Item, l: Lang) -> str {
         }
         .Markdown => {
             // Its first line, without the marks.
-            for l in head(it.text, 640).lines() {
-                let words = l.replace("**", "").replace("`", "").trim()
+            for line in head(it.text, 640).lines() {
+                let words = line.replace("**", "").replace("`", "").trim()
                 for mark in ["######", "#####", "####", "###", "##", "#", "- [ ]", "- [x]", "-", "*", ">", "---"] {
                     if words == mark { words = ""; break }
                     if words.starts_with("$mark ") { words = words[mark.len()..].clone().trim(); break }
@@ -404,15 +412,21 @@ pub fn fold(s: str) -> str {
     out
 }
 
-/// What a search reads. The name of the kind is there in both languages, so either one finds it.
-pub fn haystack(kind: Kind, text: str, source: Source, page: str) -> str {
-    fold("$text\n${source.name}\n$page\n${kind.title(.French)} ${kind.title(.English)}")
+/// What a search reads.
+pub fn haystack(text: str, source: Source, page: str) -> str {
+    fold("$text\n${source.title(.French)}\n${source.title(.English)}\n$page")
 }
 
-/// Whether every word of `query`, already folded, is in the clip.
+/// Whether a folded word begins the name of the kind, in either language. Two letters are too few to
+/// mean it.
+priv fn Kind.named(k: Kind, word: str) -> bool {
+    word.len() > 2 && (fold(k.title(.French)).starts_with(word) || fold(k.title(.English)).starts_with(word))
+}
+
+/// Whether every word of `query`, already folded, is in the clip or names its kind.
 pub fn Item.matches(it: Item, query: str) -> bool {
     for word in query.split(" ") {
-        if !word.is_empty() && !it.haystack.contains(word) { return false }
+        if !word.is_empty() && !it.haystack.contains(word) && !it.kind.named(word) { return false }
     }
     true
 }
