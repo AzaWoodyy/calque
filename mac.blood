@@ -44,8 +44,8 @@ pub service Desk {
     fn front() -> Source
     /// Whether macOS lets us press keys in other apps. With `ask`, it shows its own request.
     fn trusted(ask: bool) -> bool
-    /// Presses ⌘V in the app in front.
-    fn press_paste()
+    /// Presses ⌘V in the app in front. With `ask`, macOS may first show its request for this.
+    fn press_paste(ask: bool)
     /// Whether the Mac is in dark mode.
     fn dark() -> bool
     fn open_link(url: str) -> bool
@@ -343,11 +343,13 @@ const FLAG_LEFT_COMMAND: u64 = 0x100008
 const SOURCE_SESSION: i32 = 0
 const TAP_SESSION: u32 = 1
 
-priv fn press(source: Option<CgSource>, key: u16, down: bool, flags: u64) needs { Mac } {
-    let .Some(e) = Mac.key_event(source, key, down) else { return }
+/// False when macOS would not make the event.
+priv fn press(source: Option<CgSource>, key: u16, down: bool, flags: u64) -> bool needs { Mac } {
+    let .Some(e) = Mac.key_event(source, key, down) else { return false }
     Mac.set_flags(e, flags)
     Mac.post(TAP_SESSION, e)
     Mac.release_event(e)
+    true
 }
 
 /// Where this program is on the disk.
@@ -410,15 +412,17 @@ pub layer Desk.Live: Desk needs { Mac, objc.AutoreleasePool, std.sys.Process, st
         }
     }
 
-    fn press_paste() {
-        // macOS can grant Accessibility and still drop our keys without a word: sending them is a
-        // right of its own, to be asked for. Its answer can be wrong, so the keys are sent anyway.
-        let allowed = Mac.may_post() || Mac.ask_to_post()
+    fn press_paste(ask: bool) {
+        // macOS drops the keys of an app it does not trust without a word, so each step is told on
+        // stderr. Its answer here can be wrong for an app it does trust: the keys are sent anyway.
+        let allowed = Mac.may_post()
+        std.sys.Stdio.eprintln("calque: pasting, may send keys: $allowed")
+        if !allowed && ask { std.sys.Stdio.eprintln("calque: asked to send keys: ${Mac.ask_to_post()}") }
         let source = Mac.event_source(SOURCE_SESSION)
-        press(source, KEY_V, true, FLAG_LEFT_COMMAND)
-        press(source, KEY_V, false, FLAG_LEFT_COMMAND)
+        let down = press(source, KEY_V, true, FLAG_LEFT_COMMAND)
+        let up = press(source, KEY_V, false, FLAG_LEFT_COMMAND)
+        std.sys.Stdio.eprintln("calque: sent ⌘V, source: ${source is .Some(_)}, down: $down, up: $up")
         if source is .Some(s) { Mac.release_source(s) }
-        std.sys.Stdio.eprintln("calque: sent ⌘V, allowed: $allowed")
     }
 
     fn dark() -> bool {

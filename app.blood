@@ -67,6 +67,8 @@ pub struct State {
     pub dark: bool = true
     pub trusted: bool = false
     pub asked: bool = false
+    /// macOS shows its request to send keys at most once per run.
+    pub asked_keys: bool = false
     /// The pasteboard count already dealt with.
     pub seen: i64 = 0
     pub empty_tries: u8 = 0
@@ -333,7 +335,7 @@ priv fn State.act(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { B
                 let _ = Desk.trusted(true)
             }
         }
-        .PressPaste => Desk.press_paste()
+        .PressPaste => { Desk.press_paste(!s.asked_keys); s.asked_keys = true }
         .Copy => if s.take(false)? { s.hide() }
         .Pin => {
             cmds.focus(search_id())

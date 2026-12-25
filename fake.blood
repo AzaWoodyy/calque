@@ -10,6 +10,7 @@ pub struct FakeState {
     pub front: Source = Source {}
     pub asked: i64 = 0
     pub pastes: i64 = 0
+    pub asked_keys: i64 = 0
     pub opened: Vec<str> = []
     pub sites: Vec<str> = []
 }
@@ -25,6 +26,7 @@ pub service Fake {
     fn on_board() -> Option<Paper>
     fn asked() -> i64
     fn pastes() -> i64
+    fn asked_keys() -> i64
     fn opened() -> Vec<str>
     /// The sites whose logos the app asked for.
     fn sites() -> Vec<str>
@@ -56,7 +58,12 @@ pub layer FakeMac: Board, Desk, Fake {
             f.trusted
         }
     }
-    fn press_paste() { std.sync.Shared.with_mutex<FakeState, ()>(state) { mut f => f.pastes += 1 } }
+    fn press_paste(ask: bool) {
+        std.sync.Shared.with_mutex<FakeState, ()>(state) { mut f =>
+            f.pastes += 1
+            if ask { f.asked_keys += 1 }
+        }
+    }
     fn dark() -> bool { std.sync.Shared.with_mutex<FakeState, bool>(state) { mut f => f.dark } }
     fn open_link(url: str) -> bool {
         std.sync.Shared.with_mutex<FakeState, bool>(state) { mut f => f.opened.push(url.clone()); true }
@@ -89,6 +96,7 @@ pub layer FakeMac: Board, Desk, Fake {
     fn on_board() -> Option<Paper> { std.sync.Shared.with_mutex<FakeState, Option<Paper>>(state) { mut f => f.paper.clone() } }
     fn asked() -> i64 { std.sync.Shared.with_mutex<FakeState, i64>(state) { mut f => f.asked } }
     fn pastes() -> i64 { std.sync.Shared.with_mutex<FakeState, i64>(state) { mut f => f.pastes } }
+    fn asked_keys() -> i64 { std.sync.Shared.with_mutex<FakeState, i64>(state) { mut f => f.asked_keys } }
     fn opened() -> Vec<str> { std.sync.Shared.with_mutex<FakeState, Vec<str>>(state) { mut f => f.opened.clone() } }
     fn sites() -> Vec<str> { std.sync.Shared.with_mutex<FakeState, Vec<str>>(state) { mut f => f.sites.clone() } }
 }
