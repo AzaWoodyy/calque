@@ -83,4 +83,6 @@ test "another device is named in the language of the panel" {
     let source = Source { name: OTHER_DEVICE.clone() }
     assert source.title(.French) == "Autre appareil" && source.title(.English) == "Other device"
     assert Source { name: "Safari" }.title(.English) == "Safari"
+    let it = Item { id: 1, kind: .Text, text: "un", bytes: 1, haystack: haystack("un", source, ""), source, at: 0 }
+    assert it.matches("autre appareil") && it.matches("other device")
 }

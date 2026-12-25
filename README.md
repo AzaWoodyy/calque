@@ -44,13 +44,13 @@ To remove it:
 
 ```sh
 launchctl bootout gui/$(id -u)/com.azawoodyy.calque
-rm -r /Applications/Calque.app ~/Library/LaunchAgents/com.azawoodyy.calque.plist
 tccutil reset Accessibility com.azawoodyy.calque
 tccutil reset PostEvent com.azawoodyy.calque
+rm -r /Applications/Calque.app ~/Library/LaunchAgents/com.azawoodyy.calque.plist
 rm -r ~/Library/Application\ Support/Calque   # the history itself, pinned clips included
 ```
 
-The `Calque Local Signing` certificate, if you made one, is removed in Keychain Access.
+If you made the `Calque Local Signing` certificate, remove it and its private key in Keychain Access.
 
 ## Work on it
 

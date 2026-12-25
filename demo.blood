@@ -11,7 +11,7 @@ const SAFARI: (str, str) = ("Safari", "/Applications/Safari.app")
 const NOTES: (str, str) = ("Notes", "/System/Applications/Notes.app")
 const TERMINAL: (str, str) = ("Terminal", "/System/Applications/Utilities/Terminal.app")
 const FINDER: (str, str) = ("Finder", "/System/Library/CoreServices/Finder.app")
-const PREVIEW_APP: (str, str) = ("Aperçu", "/System/Applications/Preview.app")
+const PREVIEW_APP: (str, str) = ("Preview", "/System/Applications/Preview.app")
 
 priv fn from_app(a: (str, str)) -> calque.Source { calque.Source { name: a.0.clone(), path: a.1.clone() } }
 

@@ -25,7 +25,7 @@ pub fn Kind.from_tag(tag: str) -> Kind {
     .Text
 }
 
-/// The filter's name, in the plural.
+/// The filter's name.
 pub fn Kind.title(k: Kind, l: Lang) -> str {
     match k {
         .Text => l.say("Textes", "Text")
