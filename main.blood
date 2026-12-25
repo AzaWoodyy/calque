@@ -28,7 +28,7 @@ pub fn main() -> u8 {
             provide { sql.sqlite.Open("$dir/history.db", .{}) } {
                 open_store()?
                 let show = std.sys.Env.arg(0) == .Some("--show")
-                if !run(dir, Plan { show }) {
+                if !run(dir, Plan { show, fonts: fonts_dir() }) {
                     std.sys.Stdio.eprintln("calque: another app holds ⌘⇧V")
                     return 1
                 }

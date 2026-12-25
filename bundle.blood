@@ -121,6 +121,7 @@ priv fn make() needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, im
     std.sys.Fs.make_dir_all("$APP/Contents/Resources")?
     std.sys.Fs.write("$APP/Contents/Info.plist", std.bytes.of_str(INFO))?
     sh("cp", ["calque", "$APP/Contents/MacOS/Calque"])?
+    sh("cp", ["-R", "fonts", "$APP/Contents/Resources/Fonts"])?
     make_icon()?
     sh("codesign", ["--force", "--sign", "-", "--identifier", ID, APP])?
 }

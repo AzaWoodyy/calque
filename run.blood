@@ -84,6 +84,8 @@ pub struct Plan {
     pub script: Vec<Msg> = []
     /// Then takes a picture of the window there and quits.
     pub shot: str = ""
+    /// The folder of the fonts. Without them, the text is in the font of macOS.
+    pub fonts: str = "fonts"
 }
 
 /// Runs the app until it is told to quit. Returns false when macOS refuses the ⌘⇧V hotkey.
@@ -94,6 +96,7 @@ pub fn run(dir: str, move plan: Plan) -> bool needs { ui.WindowHost, Board, Desk
     let r = ui.app.Runner.open<ui.app.Main, Msg>()
     defer r.close()
     r.set_quit_policy(.Explicit)
+    for (face, name) in FONTS { r.font(face, "${plan.fonts}/$name.ttf") }
     let ready = false
     let hotkey = true
     let next_step: u64 = 0

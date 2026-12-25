@@ -7,6 +7,13 @@ const LIST_W: f32 = 300.0
 const SIDE: f32 = 14.0
 /// Between the card or the filter button and the edge of the glass.
 const EDGE: f32 = 12.0
+/// The three weights of Geist, which `run` reads from its files. Code keeps the fixed-width font of
+/// macOS.
+const REGULAR: u8 = ui.FACE_USER
+const MEDIUM: u8 = ui.FACE_USER + 1u8
+const SEMIBOLD: u8 = ui.FACE_USER + 2u8
+pub const FONTS: [(u8, str); 3] = [(REGULAR, "Geist-Regular"), (MEDIUM, "Geist-Medium"), (SEMIBOLD, "Geist-SemiBold")]
+
 const FILTER_W: f32 = 124.0
 const MENU_W: f32 = 190.0
 
@@ -69,7 +76,7 @@ pub fn Pictures.find(p: Pictures, name: str) -> Option<Picture> {
 
 pub fn preview_key(image: str) -> str { "$image/preview" }
 
-priv fn font(size: f32) -> ui.Font { ui.Font.sized(size, ui.FACE_REGULAR) }
+priv fn font(size: f32) -> ui.Font { ui.Font.sized(size, REGULAR) }
 
 priv fn ink(mut v: ui.View<Msg>, color: ui.Color, f: ui.Font) -> ui.StyleId {
     v.style(ui.Style { color: .Some(color), font: f })
@@ -202,7 +209,7 @@ pub fn keys() -> Vec<Bind> {
 priv fn nothing(s: State, k: Ink, mut v: ui.View<Msg>) {
     v.col("nothing", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 6.0, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: TOP_H } }) { mut v =>
         let (title, hint) = if s.items.is_empty() { ("Rien pour l’instant", "Copie quelque chose, ça arrive ici.") } else { ("Aucun résultat", "Essaie un autre mot ou un autre filtre.") }
-        v.text("title", title, ink(mut v, k.text, ui.Font.sized(14.0, ui.FACE_MEDIUM)))
+        v.text("title", title, ink(mut v, k.text, ui.Font.sized(14.0, MEDIUM)))
         v.text("hint", hint, ink(mut v, k.soft, font(12.5)))
         if s.items.is_empty() || !s.note.is_empty() { notice(s, k, mut v) }
     }
@@ -226,7 +233,7 @@ priv fn list_line(s: State, pics: Pictures, k: Ink, i: u64, mut v: ui.View<Msg>)
     match s.lines[i] {
         .Head(g) => {
             v.row_at("head", i, ui.Box { h: .Fixed(HEAD_H), align: .Center, pad: ui.Insets { left: SIDE + 4.0, top: 4.0, right: SIDE, bottom: 0.0 } }) { mut v =>
-                v.text("t", g.title(), ink(mut v, k.soft, ui.Font.sized(11.5, ui.FACE_SEMIBOLD)))
+                v.text("t", g.title(), ink(mut v, k.soft, ui.Font.sized(11.5, SEMIBOLD)))
             }
         }
         .Clip(at) => clip_line(s, pics, k, at, i, mut v)
@@ -317,7 +324,7 @@ priv fn content(it: Item, pics: Pictures, k: Ink, mut v: ui.View<Msg>) {
         .Image => picture(it, pics, k, mut v)
         .File => files(it, k, mut v)
         .Link => {
-            v.text("host", host(link_of(it.text)), ink(mut v, k.text, ui.Font.sized(20.0, ui.FACE_SEMIBOLD)))
+            v.text("host", host(link_of(it.text)), ink(mut v, k.text, ui.Font.sized(20.0, SEMIBOLD)))
             v.text_box("url", it.text.trim(), .Fill, .Hug, ink(mut v, k.accent, font(13.5)))
             button(mut v, "open", "", "Ouvrir le lien", "⌘O", .Open, k, k.chosen)
         }
@@ -357,8 +364,8 @@ priv fn files(it: Item, k: Ink, mut v: ui.View<Msg>) {
         v.row_at("file", i, ui.Box { gap: 12.0, align: .Center }) { mut v =>
             v.icon("icon", paths[i], ui.Size { w: 36.0, h: 36.0 }, ui.IconSpec { kind: .File, tint: .Native })
             v.col("words", ui.Box { gap: 1.0 }) { mut v =>
-                let name = cut(mut v, file_name(paths[i]), ui.Font.sized(14.0, ui.FACE_MEDIUM), w)
-                v.text("name", name, ink(mut v, k.text, ui.Font.sized(14.0, ui.FACE_MEDIUM)))
+                let name = cut(mut v, file_name(paths[i]), ui.Font.sized(14.0, MEDIUM), w)
+                v.text("name", name, ink(mut v, k.text, ui.Font.sized(14.0, MEDIUM)))
                 let place = cut(mut v, paths[i], font(11.5), w)
                 v.text("place", place, ink(mut v, k.soft, font(11.5)))
             }
@@ -376,9 +383,9 @@ priv fn markdown(text: str, k: Ink, mut v: ui.View<Msg>) {
             if raw.starts_with("```") { fenced = !fenced; continue }
             if raw.is_empty() { v.rect("gap$i", ui.Box { h: .Fixed(4.0) }); continue }
             let (shown, color, f) = if fenced { (lines[i].clone(), k.text, ui.Font.sized(12.5, ui.FACE_MONO)) }
-                else if raw.starts_with("# ") { (plain_md(raw, 2), k.text, ui.Font.sized(19.0, ui.FACE_SEMIBOLD)) }
-                else if raw.starts_with("## ") { (plain_md(raw, 3), k.text, ui.Font.sized(16.0, ui.FACE_SEMIBOLD)) }
-                else if raw.starts_with("#") { (plain_md(raw.replace("#", "").trim(), 0), k.text, ui.Font.sized(14.0, ui.FACE_SEMIBOLD)) }
+                else if raw.starts_with("# ") { (plain_md(raw, 2), k.text, ui.Font.sized(19.0, SEMIBOLD)) }
+                else if raw.starts_with("## ") { (plain_md(raw, 3), k.text, ui.Font.sized(16.0, SEMIBOLD)) }
+                else if raw.starts_with("#") { (plain_md(raw.replace("#", "").trim(), 0), k.text, ui.Font.sized(14.0, SEMIBOLD)) }
                 else if raw.starts_with("- [ ] ") { ("☐  ${plain_md(raw, 6)}", k.text, font(14.0)) }
                 else if raw.starts_with("- [x] ") { ("☑  ${plain_md(raw, 6)}", k.soft, font(14.0)) }
                 else if raw.starts_with("- ") || raw.starts_with("* ") { ("•  ${plain_md(raw, 2)}", k.text, font(14.0)) }
@@ -435,7 +442,7 @@ priv fn button(mut v: ui.View<Msg>, key: str, symbol: str, label: str, hint: str
     let style = v.style(ui.Style { radius: 8.0, corners: .Squircle, pad: ui.Insets.xy(8.0, 0.0), hover_bg: .Some(k.chosen), bg: .Some(bg) })
     v.row(key, ui.Box { w: .Hug, h: .Fixed(28.0), gap: 6.0, align: .Center, style }) { mut v =>
         if !symbol.is_empty() { v.system_symbol("symbol", symbol, 16.0, 12.5, 1, .Color { color: k.text }) }
-        if !label.is_empty() { v.text("label", label, ink(mut v, k.text, ui.Font.sized(12.5, ui.FACE_MEDIUM))) }
+        if !label.is_empty() { v.text("label", label, ink(mut v, k.text, ui.Font.sized(12.5, MEDIUM))) }
         if !hint.is_empty() { v.text("hint", hint, ink(mut v, k.soft, font(12.0))) }
     }
     v.on_click(move msg)

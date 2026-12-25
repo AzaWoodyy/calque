@@ -32,3 +32,5 @@ Pasting into the app you came from needs the Accessibility permission; without i
 blood test
 blood build calque.demo.main -o /tmp/calque-demo && /tmp/calque-demo -   # the panel with sample clips
 ```
+
+The text is set in [Geist](https://github.com/vercel/geist-font), under the SIL Open Font License (`fonts/OFL.txt`).

@@ -355,6 +355,13 @@ priv fn my_path() -> str needs { Mac, objc.AutoreleasePool } {
     }
 }
 
+/// Where the installed app keeps its fonts: beside its program, in `Contents/Resources/Fonts`.
+pub fn fonts_dir() -> str needs { Mac, objc.AutoreleasePool } {
+    let me = my_path()
+    let .Ok(at) = try me.find("/Contents/MacOS/") else { return "fonts" }
+    "${me[0..at]}/Contents/Resources/Fonts"
+}
+
 pub layer Desk.Live: Desk needs { Mac, objc.AutoreleasePool, std.sys.Process } {
     fn fetch_icons(sites: Vec<str>) {
         let me = my_path()
