@@ -1,0 +1,325 @@
+/// What the panel shows and what each key does to it. `update` is the only writer.
+namespace presse
+
+pub const PANEL_W: f32 = 780.0
+pub const PANEL_H: f32 = 520.0
+pub const TOP_H: f32 = 98.0
+pub const FOOT_H: f32 = 40.0
+pub const LIST_H: f32 = PANEL_H - TOP_H - FOOT_H
+pub const HEAD_H: f32 = 28.0
+pub const CLIP_H: f32 = 46.0
+
+/// How long the app in front needs to take the keyboard back before we press ⌘V.
+const PASTE_DELAY: i64 = 90
+/// An app may clear the pasteboard and fill it a moment later: how many ticks to wait for it.
+const EMPTY_TRIES: u8 = 3
+
+/// A line of the list: the title of a group, or the clip at `at` in `items`.
+@derive(Copy, Eq)
+pub enum Line { Head(Group), Clip(u64) }
+
+@derive(Eq)
+pub enum Msg {
+    /// Looks for a new clip.
+    Tick
+    Prune
+    Toggle
+    /// The panel is on screen, on the display and in the theme it should have.
+    Shown
+    Hide
+    Focus(bool)
+    Search(str)
+    Filter(Option<Kind>)
+    /// Goes through the filters, forward or back.
+    Turn(i64)
+    Move(i64)
+    Click(i64)
+    Scroll(f32)
+    Paste { plain: bool }
+    PressPaste
+    Copy
+    Pin
+    Delete
+    Open
+    AskTrust
+}
+
+pub struct State {
+    pub dir: str
+    pub items: Vec<Item> = []
+    /// The local day and hour of each item.
+    pub moments: Vec<Moment> = []
+    pub lines: Vec<Line> = []
+    pub list: ui.VList = ui.VList.from(0, 0, [], [], LIST_H, 0.0)
+    pub today: i64 = 0
+    pub query: str = ""
+    pub filter: Option<Kind> = .None
+    /// The id of the selected clip; 0 when the list is empty.
+    pub selected: i64 = 0
+    pub visible: bool = false
+    pub opening: bool = false
+    pub focused: bool = false
+    pub origin: Option<ui.app.Point> = .None
+    pub dark: bool = true
+    pub trusted: bool = false
+    pub asked: bool = false
+    /// The pasteboard count already dealt with.
+    pub seen: i64 = 0
+    pub empty_tries: u8 = 0
+    /// Something the user must know, shown at the bottom.
+    pub note: str = ""
+}
+
+pub fn State.new(dir: str) -> State { State { dir: dir.clone() } }
+
+pub fn State.index_of(s: State, id: i64) -> Option<u64> {
+    for i in 0..s.items.len() { if s.items[i].id == id { return .Some(i) } }
+    .None
+}
+
+pub fn State.current(s: State) -> Option<u64> { s.index_of(s.selected) }
+
+/// Where the clip is in the list.
+priv fn State.line_of(s: State, id: i64) -> Option<u64> {
+    for i in 0..s.lines.len() {
+        if s.lines[i] is .Clip(at) && s.items[at].id == id { return .Some(i) }
+    }
+    .None
+}
+
+/// Rebuilds the lines from the search and the filter, and keeps the selection when it can.
+pub fn State.arrange(mut s: State) {
+    let needle = fold(s.query.trim())
+    let lines: Vec<Line> = []
+    let heights: Vec<i64> = []
+    let heads: Vec<bool> = []
+    let last: Option<Group> = .None
+    for pass in 0..2u8 {
+        for i in 0..s.items.len() {
+            if s.items[i].pinned != (pass == 0) { continue }
+            if s.filter is .Some(k) && s.items[i].kind != k { continue }
+            if !s.items[i].matches(needle) { continue }
+            let group = if pass == 0 { Group.Pinned } else { group_of(s.moments[i].day, s.today) }
+            if last != .Some(group) {
+                last = .Some(group)
+                lines.push(.Head(group))
+                heights.push(ui.engine.units(HEAD_H))
+                heads.push(true)
+            }
+            lines.push(.Clip(i))
+            heights.push(ui.engine.units(CLIP_H))
+            heads.push(false)
+        }
+    }
+    let offset = s.list.offset()
+    let n = heights.len()
+    s.lines = lines
+    s.list = ui.VList.from(n, 0, heights, heads, LIST_H, CLIP_H * 2.0)
+    let _ = s.list.scroll_to(offset)
+    if s.line_of(s.selected) is .None { s.select_first() }
+}
+
+/// Selects the first clip of the list.
+priv fn State.select_first(mut s: State) {
+    s.selected = 0
+    for l in s.lines { if l is .Clip(at) { s.selected = s.items[at].id; break } }
+    let _ = s.list.scroll_to(0)
+}
+
+/// Selects the latest clip, which is not the first line when some are pinned.
+priv fn State.select_latest(mut s: State) {
+    s.select_first()
+    let best: i64 = -1
+    for l in s.lines {
+        if l is .Clip(at) && s.items[at].at > best {
+            best = s.items[at].at
+            s.selected = s.items[at].id
+        }
+    }
+    s.reveal()
+}
+
+/// Scrolls just enough to show the selected clip.
+priv fn State.reveal(mut s: State) {
+    let .Some(line) = s.line_of(s.selected) else { return }
+    let top: i64 = 0
+    for i in 0..line { top += ui.engine.units(if s.lines[i] is .Head(_) { HEAD_H } else { CLIP_H }) }
+    // The first clip of a group is shown with its title.
+    let above = top - ui.engine.units(HEAD_H)
+    let below = top + ui.engine.units(CLIP_H) - ui.engine.units(LIST_H)
+    let offset = s.list.offset()
+    if offset > above { let _ = s.list.scroll_to(above) } else if offset < below { let _ = s.list.scroll_to(below) }
+}
+
+priv fn State.step(mut s: State, by: i64) {
+    let clips: Vec<i64> = []
+    let here: i64 = 0
+    for l in s.lines {
+        if l is .Clip(at) {
+            if s.items[at].id == s.selected { here = clips.len().to_i64() }
+            clips.push(s.items[at].id)
+        }
+    }
+    if clips.is_empty() { return }
+    let to = std.num.clamp<i64>(here + by, 0, clips.len().to_i64() - 1)
+    s.selected = clips[to.to_u64()]
+    s.reveal()
+}
+
+priv fn State.turn(mut s: State, by: i64) {
+    let n = KINDS.len().to_i64() + 1
+    let here: i64 = 0
+    if s.filter is .Some(k) {
+        for i in 0..KINDS.len() { if KINDS[i] == k { here = i.to_i64() + 1 } }
+    }
+    let to = (here + by + n) % n
+    s.filter = if to == 0 { .None } else { .Some(KINDS[(to - 1).to_u64()]) }
+    s.arrange()
+    s.select_first()
+}
+
+// ---- What touches the outside ----
+
+priv fn now() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1_000_000_000 }
+
+/// Reads the history again.
+pub fn State.reload(mut s: State) needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+    s.items = load()?
+    s.today = moment(now()).day
+    let moments: Vec<Moment> = Vec.with_capacity<Moment>(s.items.len())
+    for it in s.items { moments.push(moment(it.at)) }
+    s.moments = moments
+    s.arrange()
+}
+
+/// Keeps what was just copied, unless it is a secret.
+priv fn State.tick(mut s: State) needs { Board, Desk, sql.Db, std.sys.Fs, std.sys.Clock } fails { sql.Error, std.sys.IoError, image.Error } {
+    let count = Board.count()
+    if count == s.seen { return }
+    match Board.read() {
+        .Secret => s.seen = count
+        .Empty => {
+            s.empty_tries += 1
+            if s.empty_tries >= EMPTY_TRIES { s.seen = count; s.empty_tries = 0 }
+        }
+        .Clip(p) => {
+            s.seen = count
+            s.empty_tries = 0
+            let source = if p.remote { Source { name: "Autre appareil" } } else { Desk.front() }
+            if add(s.dir, p, source, now())? is .Some(_) { s.reload()? }
+        }
+    }
+}
+
+/// Puts the selected clip on the pasteboard and moves it to the top of the history.
+priv fn State.take(mut s: State, plain: bool) -> bool needs { Board, sql.Db, std.sys.Fs, std.sys.Clock } fails { sql.Error, std.sys.IoError } {
+    let .Some(i) = s.current() else { return false }
+    let id = s.items[i].id
+    s.seen = Board.write(paper(s.dir, id, plain)?)
+    touch(id, now())?
+    s.reload()?
+    true
+}
+
+priv fn State.hide(mut s: State) {
+    s.visible = false
+    s.opening = false
+    s.focused = false
+}
+
+/// The field that takes the typing.
+pub fn search_id() -> ui.Id { ui.key("root").child("top").child("bar").child("search") }
+
+priv fn State.act(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Board, Desk, sql.Db, std.sys.Fs, std.sys.Clock } fails { sql.Error, std.sys.IoError, image.Error } {
+    match move msg {
+        .Tick => s.tick()?
+        .Prune => if prune(s.dir, now())? > 0 { s.reload()? }
+        .Toggle => {
+            if s.visible { s.hide(); return }
+            s.tick()?
+            s.query = ""
+            s.filter = .None
+            s.note = ""
+            s.trusted = Desk.trusted(false)
+            s.dark = Desk.dark()
+            s.reload()?
+            s.select_latest()
+            s.opening = true
+        }
+        .Shown => {
+            s.opening = false
+            s.visible = true
+            cmds.focus(search_id())
+        }
+        .Hide => {
+            // Esc first clears the search, like the system's own fields.
+            if s.query.is_empty() { s.hide() } else { s.query = ""; s.arrange(); s.select_first() }
+        }
+        .Focus(on) => {
+            if s.focused && !on { s.hide() } else { s.focused = on }
+        }
+        .Search(q) => {
+            s.query = q
+            s.arrange()
+            s.select_first()
+        }
+        .Filter(k) => {
+            s.filter = k
+            s.arrange()
+            s.select_first()
+        }
+        .Turn(by) => s.turn(by)
+        .Move(by) => s.step(by)
+        .Click(id) => {
+            if s.selected == id { cmds.send(.Paste { plain: false }) } else { s.selected = id }
+        }
+        .Scroll(dy) => { let _ = s.list.scroll_by(dy) }
+        .Paste { plain } => {
+            if !s.take(plain)? { return }
+            s.hide()
+            if s.trusted || Desk.trusted(false) {
+                cmds.after(std.time.millis(PASTE_DELAY), .PressPaste)
+            } else if !s.asked {
+                s.asked = true
+                let _ = Desk.trusted(true)
+            }
+        }
+        .PressPaste => Desk.press_paste()
+        .Copy => if s.take(false)? { s.hide() }
+        .Pin => {
+            let .Some(i) = s.current() else { return }
+            set_pinned(s.items[i].id, !s.items[i].pinned)?
+            s.reload()?
+            s.reveal()
+        }
+        .Delete => {
+            let .Some(i) = s.current() else { return }
+            let id = s.items[i].id
+            // The clip below takes the selection, or the one above at the end of the list.
+            s.step(1)
+            if s.selected == id { s.step(-1) }
+            delete(s.dir, id)?
+            s.reload()?
+        }
+        .Open => {
+            let .Some(i) = s.current() else { return }
+            let done = match s.items[i].kind {
+                .Link => Desk.open_link(link_of(s.items[i].text))
+                .File => Desk.reveal(s.items[i].text.lines()[0])
+                .Image => Desk.reveal(image_path(s.dir, s.items[i].image))
+                _ => if s.items[i].page.is_empty() { false } else { Desk.open_link(s.items[i].page) }
+            }
+            if done { s.hide() }
+        }
+        .AskTrust => { s.trusted = Desk.trusted(true) }
+    }
+}
+
+/// Handles one message. A failure never stops the app: it is told at the bottom of the panel.
+pub fn State.update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Board, Desk, sql.Db, std.sys.Fs, std.sys.Clock } {
+    try { s.act(move msg, mut cmds)? } catch {
+        std.sys.IoError { path, .. } => s.note = "Lecture ou écriture impossible : $path"
+        image.Error.Malformed | image.Error.Unsupported | image.Error.PixelLimit { .. } => s.note = "Cette image n’a pas pu être lue."
+        _ => s.note = "L’historique n’a pas pu être lu."
+    }
+}

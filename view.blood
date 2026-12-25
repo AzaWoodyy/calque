@@ -1,0 +1,409 @@
+/// The panel: search and filters on top, the list on the left, the clip on the right.
+/// Everything lies on one sheet of glass; hairlines separate, nothing is boxed twice.
+namespace presse
+
+pub const HOTKEY: u32 = 1
+const LIST_W: f32 = 316.0
+const SIDE: f32 = 14.0
+
+/// The colors for one appearance. The glass shows through, so surfaces are only veils.
+/// The window blends in linear light: a white veil shows more than its alpha says, a black one less.
+@derive(Copy)
+pub struct Ink {
+    pub text: ui.Color
+    pub soft: ui.Color
+    pub faint: ui.Color
+    pub line: ui.Color
+    pub veil: ui.Color
+    pub chosen: ui.Color
+    pub accent: ui.Color
+    /// A veil over the glass, which keeps the text readable on any wallpaper.
+    pub sheet: ui.Color
+}
+
+pub fn Ink.of(dark: bool) -> Ink {
+    if dark {
+        Ink {
+            text: ui.Color.srgb(255, 255, 255, 0.95), soft: ui.Color.srgb(255, 255, 255, 0.64)
+            faint: ui.Color.srgb(255, 255, 255, 0.46), line: ui.Color.srgb(255, 255, 255, 0.035)
+            veil: ui.Color.srgb(255, 255, 255, 0.035), chosen: ui.Color.srgb(255, 255, 255, 0.065)
+            accent: ui.Color.srgb(122, 184, 255, 1.0), sheet: ui.Color.srgb(18, 19, 24, 0.58)
+        }
+    } else {
+        Ink {
+            text: ui.Color.srgb(12, 13, 18, 0.95), soft: ui.Color.srgb(12, 13, 18, 0.80)
+            faint: ui.Color.srgb(12, 13, 18, 0.70), line: ui.Color.srgb(0, 0, 0, 0.22)
+            veil: ui.Color.srgb(0, 0, 0, 0.12), chosen: ui.Color.srgb(0, 0, 0, 0.24)
+            accent: ui.Color.srgb(0, 92, 200, 1.0), sheet: ui.Color.srgb(250, 250, 253, 0.16)
+        }
+    }
+}
+
+/// The images already sent to the window, by name.
+pub struct Pictures {
+    pub all: Map<str, Picture> = Map.new<str, Picture>()
+    /// The image whose large version is there.
+    pub preview: str = ""
+}
+@derive(Copy, Eq)
+pub struct Picture { pub id: ui.ImageId, pub w: u32, pub h: u32 }
+
+pub fn Pictures.find(p: Pictures, name: str) -> Option<Picture> {
+    let .Ok(found) = try p.all.get(name) else { return .None }
+    if found.id.is_none() { .None } else { .Some(found) }
+}
+
+pub fn preview_key(image: str) -> str { "$image/preview" }
+
+priv fn font(size: f32) -> ui.Font { ui.Font.sized(size, ui.FACE_REGULAR) }
+
+priv fn ink(mut v: ui.View<Msg>, color: ui.Color, f: ui.Font) -> ui.StyleId {
+    v.style(ui.Style { color: .Some(color), font: f })
+}
+
+/// `s` on one line of at most `w` points, ended by "…" when it is cut.
+priv fn cut(mut v: ui.View<Msg>, s: str, f: ui.Font, w: f32) -> str {
+    if v.measure_text(s, f) <= w { return s.clone() }
+    let lo: u64 = 0
+    let hi = s.len()
+    while lo + 1 < hi {
+        let mid = (lo + hi) / 2
+        let end = s.floor_char_boundary(mid)
+        if v.measure_text("${s[0..end]}…", f) <= w { lo = mid } else { hi = mid }
+    }
+    "${s[0..s.floor_char_boundary(lo)].trim()}…"
+}
+
+priv fn line(mut v: ui.View<Msg>, key: str, w: ui.Sizing, h: ui.Sizing, k: Ink) {
+    let style = v.style(ui.Style { bg: .Some(k.line) })
+    v.rect(key, ui.Box { w, h, style })
+}
+
+pub fn draw(s: State, pics: Pictures, mut v: ui.View<Msg>) {
+    let k = Ink.of(s.dark)
+    let sheet = v.style(ui.Style { bg: .Some(k.sheet), radius: 22.0, clip_children: true })
+    v.col("root", ui.Box { h: .Fill, style: sheet }) { mut v =>
+        v.key(ui.KeyIn.Hotkey { id: HOTKEY }, ui.Mods {}, .Toggle)
+        if s.visible || s.opening {
+            top(s, k, mut v)
+            line(mut v, "rule", .Fill, .Fixed(1.0), k)
+            v.row("middle", ui.Box { h: .Fill }) { mut v =>
+                clips(s, pics, k, mut v)
+                line(mut v, "split", .Fixed(1.0), .Fill, k)
+                detail(s, pics, k, mut v)
+            }
+            line(mut v, "rule2", .Fill, .Fixed(1.0), k)
+            foot(s, k, mut v)
+        }
+    }
+}
+
+priv fn top(s: State, k: Ink, mut v: ui.View<Msg>) {
+    v.col("top", ui.Box { h: .Fixed(TOP_H - 1.0), gap: 8.0, pad: ui.Insets { left: SIDE, top: 12.0, right: SIDE, bottom: 10.0 } }) { mut v =>
+        v.row("bar", ui.Box { h: .Fixed(38.0), gap: 8.0, align: .Center }) { mut v =>
+            v.system_symbol("glass", "magnifyingglass", 22.0, 17.0, 1, .Color { color: k.soft })
+            // The hint takes the field's color, so an empty field is drawn softer.
+            let color = if s.query.is_empty() { k.faint } else { k.text }
+            let st = v.style(ui.Style { color: .Some(color), caret_ink: .Some(k.accent), bg: .Some(ui.Color.clear()), border: .Some(ui.Color.clear()), font: font(19.0) })
+            v.field("search", "Rechercher dans l’historique", s.query, ui.FieldSpec { h: .Fixed(34.0), style: st }) { move q => .Search(q) }
+            for b in keys() { v.on_key(b.key, b.mods, b.msg.clone()) }
+        }
+        v.row("filters", ui.Box { h: .Fixed(28.0), gap: 4.0, align: .Center }) { mut v =>
+            chip(mut v, "all", "Tout", s.filter is .None, .Filter(.None), k)
+            for kind in KINDS { chip(mut v, kind.tag(), kind.title(), s.filter == .Some(kind), .Filter(.Some(kind)), k) }
+        }
+    }
+}
+
+pub struct Bind { pub key: ui.KeyIn, pub mods: ui.Mods, pub msg: Msg }
+
+/// Every shortcut of the panel. They sit on the search field, which holds the focus.
+pub fn keys() -> Vec<Bind> {
+    let cmd = ui.Mods { cmd: true }
+    let shift = ui.Mods { shift: true }
+    let none = ui.Mods {}
+    [
+        Bind { key: .Up, mods: none, msg: .Move(-1) }
+        Bind { key: .Down, mods: none, msg: .Move(1) }
+        Bind { key: .PageUp, mods: none, msg: .Move(-8) }
+        Bind { key: .PageDown, mods: none, msg: .Move(8) }
+        Bind { key: .Up, mods: cmd, msg: .Move(-1_000_000) }
+        Bind { key: .Down, mods: cmd, msg: .Move(1_000_000) }
+        Bind { key: .Tab, mods: none, msg: .Turn(1) }
+        Bind { key: .Tab, mods: shift, msg: .Turn(-1) }
+        Bind { key: .Enter, mods: none, msg: .Paste { plain: false } }
+        Bind { key: .Enter, mods: shift, msg: .Paste { plain: true } }
+        Bind { key: .Enter, mods: cmd, msg: .Copy }
+        Bind { key: .Char { ch: 'p' }, mods: cmd, msg: .Pin }
+        Bind { key: .Char { ch: 'o' }, mods: cmd, msg: .Open }
+        Bind { key: .Backspace, mods: cmd, msg: .Delete }
+        Bind { key: .Escape, mods: none, msg: .Hide }
+    ]
+}
+
+priv fn chip(mut v: ui.View<Msg>, key: str, label: str, on: bool, move msg: Msg, k: Ink) {
+    let f = ui.Font.sized(12.5, if on { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM })
+    let style = v.style(ui.Style {
+        pad: ui.Insets.xy(11.0, 5.0), corners: .Capsule, font: f
+        color: .Some(if on { k.text } else { k.soft })
+        bg: .Some(if on { k.chosen } else { ui.Color.clear() }), hover_bg: .Some(if on { k.chosen } else { k.veil })
+    })
+    v.row(key, ui.Box { w: .Hug, h: .Fixed(26.0), align: .Center, style }) { mut v => v.text("t", label, ink(mut v, if on { k.text } else { k.soft }, f)) }
+    v.on_click(move msg)
+}
+
+// ---- The list ----
+
+priv fn clips(s: State, pics: Pictures, k: Ink, mut v: ui.View<Msg>) {
+    if s.lines.is_empty() {
+        v.col("clips", ui.Box { w: .Fixed(LIST_W), h: .Fill, align: .Center, justify: .Center, gap: 6.0 }) { mut v =>
+            let (title, hint) = if s.items.is_empty() { ("Rien pour l’instant", "Copie quelque chose, ça arrive ici.") } else { ("Aucun résultat", "Essaie un autre mot ou un autre filtre.") }
+            v.text("title", title, ink(mut v, k.text, ui.Font.sized(14.0, ui.FACE_MEDIUM)))
+            v.text("hint", hint, ink(mut v, k.soft, font(12.5)))
+        }
+        return
+    }
+    // No title stays pinned at the top: on glass it would need an opaque band to hide the lines.
+    let at = ui.ListAt { sticky: .None, ..s.list.shown() }
+    v.list("clips", ui.Box { w: .Fixed(LIST_W), h: .Fill }, at) { mut v =>
+        for i in at.first..at.end { list_line(s, pics, k, i, mut v) }
+    }
+    v.on_input() { move e =>
+        match e.kind {
+            .Wheel { dy, .. } => .Send(.Scroll(dy))
+            _ => .Pass
+        }
+    }
+}
+
+priv fn list_line(s: State, pics: Pictures, k: Ink, i: u64, mut v: ui.View<Msg>) {
+    match s.lines[i] {
+        .Head(g) => {
+            v.row_at("head", i, ui.Box { h: .Fixed(HEAD_H), align: .Center, pad: ui.Insets { left: SIDE + 4.0, top: 4.0, right: SIDE, bottom: 0.0 } }) { mut v =>
+                v.text("t", g.title(), ink(mut v, k.soft, ui.Font.sized(11.5, ui.FACE_SEMIBOLD)))
+            }
+        }
+        .Clip(at) => clip_line(s, pics, k, at, i, mut v)
+    }
+}
+
+priv fn clip_line(s: State, pics: Pictures, k: Ink, at: u64, i: u64, mut v: ui.View<Msg>) {
+    let it = s.items[at]
+    let on = it.id == s.selected
+    let body = v.style(ui.Style {
+        radius: 10.0, corners: .Squircle
+        bg: .Some(if on { k.chosen } else { ui.Color.clear() }), hover_bg: .Some(if on { k.chosen } else { k.veil })
+    })
+    v.col_at("clip", i, ui.Box { h: .Fixed(CLIP_H), pad: ui.Insets.xy(8.0, 1.0) }) { mut v =>
+        v.row("body", ui.Box { h: .Fill, gap: 10.0, align: .Center, pad: ui.Insets.xy(8.0, 0.0), style: body }) { mut v =>
+            badge(it, pics, k, mut v)
+            v.col("words", ui.Box { gap: 1.0 }) { mut v =>
+                let w = LIST_W - 16.0 - 16.0 - 30.0 - 10.0 - (if it.pinned { 20.0 } else { 0.0 })
+                let f = if it.kind == .Code || it.kind == .Command { ui.Font.sized(12.5, ui.FACE_MONO) } else { font(13.5) }
+                let title = cut(mut v, it.title(), f, w)
+                v.text("title", title, ink(mut v, k.text, f))
+                let when = s.moments[at].label(s.today)
+                let sub = if it.source.name.is_empty() { when } else { "${it.source.name} · $when" }
+                let shown = cut(mut v, sub, font(11.5), w)
+                v.text("sub", shown, ink(mut v, k.soft, font(11.5)))
+            }
+            if it.pinned { v.system_symbol("pin", "pin.fill", 14.0, 10.0, 1, .Color { color: k.soft }) }
+        }
+        v.on_click(.Click(it.id))
+    }
+}
+
+/// The small square on the left of a clip: the image itself, the color itself, or its kind.
+priv fn badge(it: Item, pics: Pictures, k: Ink, mut v: ui.View<Msg>) {
+    let square = v.style(ui.Style { radius: 7.0, corners: .Squircle, bg: .Some(k.veil), clip_children: true })
+    v.row("badge", ui.Box { w: .Fixed(30.0), h: .Fixed(30.0), align: .Center, justify: .Center, style: square }) { mut v =>
+        if it.kind == .Color && parse_color(it.text) is .Some(c) {
+            let fill = v.style(ui.Style { bg: .Some(ui.Color.srgb(c.r, c.g, c.b, 1.0)) })
+            v.rect("fill", ui.Box { h: .Fill, style: fill })
+        } else if it.kind == .Image && pics.find(it.image) is .Some(p) {
+            let (w, h) = cover(p, 30.0)
+            v.image("thumb", ui.Size { w, h }, p.id)
+        } else if it.kind == .File {
+            v.icon("file", it.text.lines()[0], ui.Size { w: 24.0, h: 24.0 }, ui.IconSpec { kind: .File, tint: .Native })
+        } else {
+            v.system_symbol("kind", it.kind.symbol(), 20.0, 13.0, 1, .Color { color: k.soft })
+        }
+    }
+}
+
+/// The size that covers a square of side `box`.
+priv fn cover(p: Picture, side: f32) -> (f32, f32) {
+    let short = std.num.min(p.w, p.h).to_f32()
+    if short <= 0.0 { return (side, side) }
+    (p.w.to_f32() * side / short, p.h.to_f32() * side / short)
+}
+
+/// The size that shows a whole image in `w` by `h`, never larger than the image on a Retina screen.
+pub fn contain(p: Picture, w: f32, h: f32) -> (f32, f32) {
+    let iw = std.num.max(p.w.to_f32() / 2.0, 1.0)
+    let ih = std.num.max(p.h.to_f32() / 2.0, 1.0)
+    let scale = std.num.min<f32>(std.num.min<f32>(w / iw, h / ih), 1.0)
+    (iw * scale, ih * scale)
+}
+
+// ---- The selected clip ----
+
+const DETAIL_W: f32 = PANEL_W - LIST_W - 1.0
+const PAD: f32 = 20.0
+/// As much text as the preview draws; the whole clip is pasted all the same.
+const PREVIEW_BYTES: u64 = 6_000
+const INFO_ROW: f32 = 24.0
+
+priv fn detail(s: State, pics: Pictures, k: Ink, mut v: ui.View<Msg>) {
+    let .Some(at) = s.current() else { v.rect("detail", ui.Box { h: .Fill }); return }
+    let it = s.items[at]
+    v.col("detail", ui.Box { h: .Fill }) { mut v =>
+        // Keyed by clip, so each one starts at its top.
+        v.scroll("clip${it.id}", ui.Box { h: .Fill, pad: ui.Insets.all(PAD), gap: 12.0 }) { mut v => content(it, pics, k, mut v) }
+        line(mut v, "rule", .Fill, .Fixed(1.0), k)
+        v.col("info", ui.Box { pad: ui.Insets.xy(PAD, 10.0) }) { mut v => info(s, at, k, mut v) }
+    }
+}
+
+priv fn content(it: Item, pics: Pictures, k: Ink, mut v: ui.View<Msg>) {
+    match it.kind {
+        .Color => swatch(it, k, mut v)
+        .Image => picture(it, pics, k, mut v)
+        .File => files(it, k, mut v)
+        .Link => {
+            v.text("host", host(link_of(it.text)), ink(mut v, k.text, ui.Font.sized(20.0, ui.FACE_SEMIBOLD)))
+            v.text_box("url", it.text.trim(), .Fill, .Hug, ink(mut v, k.accent, font(13.5)))
+            button(mut v, "open", "Ouvrir le lien", "⌘O", .Open, k)
+        }
+        .Markdown => markdown(head(it.text, PREVIEW_BYTES), k, mut v)
+        .Code | .Command => v.text_box("code", head(it.text, PREVIEW_BYTES), .Fill, .Hug, ink(mut v, k.text, ui.Font { line_height: 19.0, ..ui.Font.sized(12.5, ui.FACE_MONO) }))
+        .Text => v.text_box("text", head(it.text, PREVIEW_BYTES), .Fill, .Hug, ink(mut v, k.text, ui.Font { line_height: 21.0, ..font(14.0) }))
+    }
+}
+
+priv fn swatch(it: Item, k: Ink, mut v: ui.View<Msg>) {
+    let .Some(c) = parse_color(it.text) else { return }
+    let fill = v.style(ui.Style { bg: .Some(ui.Color.srgb(c.r, c.g, c.b, 1.0)), radius: 14.0, corners: .Squircle, border_w: 1.0, border: .Some(k.line) })
+    v.rect("fill", ui.Box { h: .Fixed(150.0), style: fill })
+    v.col("forms", ui.Box { gap: 6.0 }) { mut v =>
+        for (name, value) in [("HEX", c.hex()), ("RGB", c.css()), ("HSL", c.hsl())] {
+            v.row(name, ui.Box { h: .Fixed(20.0), align: .Center }) { mut v =>
+                v.text_box("name", name, .Fixed(56.0), .Hug, ink(mut v, k.soft, font(12.5)))
+                v.text("value", value, ink(mut v, k.text, ui.Font.sized(13.0, ui.FACE_MONO)))
+            }
+        }
+    }
+}
+
+priv fn picture(it: Item, pics: Pictures, k: Ink, mut v: ui.View<Msg>) {
+    let .Some(p) = pics.find(preview_key(it.image)) else { return }
+    let (w, h) = contain(p, DETAIL_W - PAD * 2.0, 236.0)
+    let round = v.style(ui.Style { radius: 10.0, corners: .Squircle, clip_children: true, border_w: 1.0, border: .Some(k.line) })
+    v.row("frame", ui.Box { justify: .Center }) { mut v =>
+        v.col("round", ui.Box { w: .Hug, style: round }) { mut v => v.image("image", ui.Size { w, h }, p.id) }
+    }
+}
+
+priv fn files(it: Item, k: Ink, mut v: ui.View<Msg>) {
+    let paths = it.text.lines()
+    let w = DETAIL_W - PAD * 2.0 - 48.0
+    for i in 0..std.num.min(paths.len(), 40) {
+        v.row_at("file", i, ui.Box { gap: 12.0, align: .Center }) { mut v =>
+            v.icon("icon", paths[i], ui.Size { w: 36.0, h: 36.0 }, ui.IconSpec { kind: .File, tint: .Native })
+            v.col("words", ui.Box { gap: 1.0 }) { mut v =>
+                let name = cut(mut v, file_name(paths[i]), ui.Font.sized(14.0, ui.FACE_MEDIUM), w)
+                v.text("name", name, ink(mut v, k.text, ui.Font.sized(14.0, ui.FACE_MEDIUM)))
+                let place = cut(mut v, paths[i], font(11.5), w)
+                v.text("place", place, ink(mut v, k.soft, font(11.5)))
+            }
+        }
+    }
+}
+
+/// Markdown read line by line: titles, lists, quotes and code blocks. Enough to recognise a note.
+priv fn markdown(text: str, k: Ink, mut v: ui.View<Msg>) {
+    let fenced = false
+    v.col("md", ui.Box { gap: 5.0 }) { mut v =>
+        let lines = text.lines()
+        for i in 0..lines.len() {
+            let raw = lines[i].trim()
+            if raw.starts_with("```") { fenced = !fenced; continue }
+            if raw.is_empty() { v.rect("gap$i", ui.Box { h: .Fixed(4.0) }); continue }
+            let (shown, color, f) = if fenced { (lines[i].clone(), k.text, ui.Font.sized(12.5, ui.FACE_MONO)) }
+                else if raw.starts_with("# ") { (plain_md(raw, 2), k.text, ui.Font.sized(19.0, ui.FACE_SEMIBOLD)) }
+                else if raw.starts_with("## ") { (plain_md(raw, 3), k.text, ui.Font.sized(16.0, ui.FACE_SEMIBOLD)) }
+                else if raw.starts_with("#") { (plain_md(raw.replace("#", "").trim(), 0), k.text, ui.Font.sized(14.0, ui.FACE_SEMIBOLD)) }
+                else if raw.starts_with("- [ ] ") { ("☐  ${plain_md(raw, 6)}", k.text, font(14.0)) }
+                else if raw.starts_with("- [x] ") { ("☑  ${plain_md(raw, 6)}", k.soft, font(14.0)) }
+                else if raw.starts_with("- ") || raw.starts_with("* ") { ("•  ${plain_md(raw, 2)}", k.text, font(14.0)) }
+                else if raw.starts_with("> ") { (plain_md(raw, 2), k.soft, font(14.0)) }
+                else { (plain_md(raw, 0), k.text, font(14.0)) }
+            v.text_box("line$i", shown, .Fill, .Hug, ink(mut v, color, f))
+        }
+    }
+}
+
+/// `s` from byte `skip`, without its marks for bold and code.
+priv fn plain_md(s: str, skip: u64) -> str { s[skip..].clone().replace("**", "").replace("`", "") }
+
+priv fn info(s: State, at: u64, k: Ink, mut v: ui.View<Msg>) {
+    let it = s.items[at]
+    let w = DETAIL_W - PAD * 2.0 - 90.0
+    if !it.source.name.is_empty() {
+        v.row("source", ui.Box { h: .Fixed(INFO_ROW), align: .Center }) { mut v =>
+            v.text_box("name", "Source", .Fixed(76.0), .Hug, ink(mut v, k.soft, font(12.5)))
+            if !it.source.path.is_empty() {
+                v.icon("icon", it.source.path, ui.Size { w: 18.0, h: 18.0 }, ui.IconSpec { kind: .File, tint: .Native })
+                v.rect("gap", ui.Box { w: .Fixed(6.0) })
+            }
+            v.text("value", it.source.name, ink(mut v, k.text, font(12.5)))
+        }
+    }
+    if !it.page.is_empty() { info_row(mut v, "Page", cut(mut v, host(it.page), font(12.5), w), k) }
+    let times = if it.copies > 1 { " · ${it.copies} fois" } else { "" }
+    let day = s.moments[at].label(s.today)
+    let when = if s.moments[at].day >= s.today { "aujourd’hui $day" } else { day }
+    info_row(mut v, "Copié", "$when$times", k)
+    let size = match it.kind {
+        .Image => "${it.w} × ${it.h} · ${size_label(it.bytes)}"
+        .File => if it.text.lines().len() > 1 { "${it.text.lines().len()} fichiers" } else { "1 fichier" }
+        _ => size_label(it.bytes)
+    }
+    info_row(mut v, "Taille", size, k)
+}
+
+priv fn info_row(mut v: ui.View<Msg>, name: str, value: str, k: Ink) {
+    v.row(name, ui.Box { h: .Fixed(INFO_ROW), align: .Center }) { mut v =>
+        v.text_box("name", name, .Fixed(76.0), .Hug, ink(mut v, k.soft, font(12.5)))
+        v.text("value", value, ink(mut v, k.text, font(12.5)))
+    }
+}
+
+// ---- The bottom ----
+
+priv fn foot(s: State, k: Ink, mut v: ui.View<Msg>) {
+    v.row("foot", ui.Box { h: .Fixed(FOOT_H - 1.0), gap: 2.0, align: .Center, pad: ui.Insets { left: SIDE + 4.0, top: 0.0, right: 8.0, bottom: 0.0 } }) { mut v =>
+        if !s.note.is_empty() {
+            v.text("note", cut(mut v, s.note, font(12.5), 330.0), ink(mut v, k.text, font(12.5)))
+        } else if !s.trusted {
+            button(mut v, "trust", "Autoriser le collage direct", "", .AskTrust, k)
+        } else {
+            v.text("note", "Un mois d’historique", ink(mut v, k.soft, font(12.5)))
+        }
+        v.space()
+        if s.current() is .Some(i) {
+            button(mut v, "delete", "Supprimer", "⌘⌫", .Delete, k)
+            button(mut v, "pin", if s.items[i].pinned { "Désépingler" } else { "Épingler" }, "⌘P", .Pin, k)
+            button(mut v, "paste", if s.trusted { "Coller" } else { "Copier" }, "⏎", .Paste { plain: false }, k)
+        }
+    }
+}
+
+priv fn button(mut v: ui.View<Msg>, key: str, label: str, hint: str, move msg: Msg, k: Ink) {
+    let style = v.style(ui.Style { radius: 8.0, corners: .Squircle, pad: ui.Insets.xy(9.0, 0.0), hover_bg: .Some(k.veil), bg: .Some(ui.Color.clear()) })
+    v.row(key, ui.Box { w: .Hug, h: .Fixed(28.0), gap: 7.0, align: .Center, style }) { mut v =>
+        v.text("label", label, ink(mut v, k.text, ui.Font.sized(12.5, ui.FACE_MEDIUM)))
+        if !hint.is_empty() { v.text("hint", hint, ink(mut v, k.soft, font(12.5))) }
+    }
+    v.on_click(move msg)
+}

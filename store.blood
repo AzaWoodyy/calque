@@ -29,7 +29,7 @@ priv struct Row {
 priv struct Id { id: i64 }
 
 @derive(sql.Row)
-priv struct Picture { image: str }
+priv struct ImageName { image: str }
 
 @derive(sql.Row)
 priv struct Full {
@@ -153,7 +153,7 @@ pub fn set_pinned(id: i64, pinned: bool) needs { sql.Db } fails { sql.Error } {
 }
 
 pub fn delete(dir: str, id: i64) needs { sql.Db, std.sys.Fs } fails { sql.Error, std.sys.IoError } {
-    let gone = sql"DELETE FROM clips WHERE id = $id RETURNING image".returning_opt<Picture>()?
+    let gone = sql"DELETE FROM clips WHERE id = $id RETURNING image".returning_opt<ImageName>()?
     if gone is .Some(g) { remove_image(dir, g.image)? }
 }
 
@@ -170,7 +170,7 @@ pub fn prune(dir: str, now: i64) -> i64 needs { sql.Db, std.sys.Fs } fails { sql
     let limit = now - KEEP_SECS
     let gone = sql"DELETE FROM clips WHERE pinned = 0 AND at < $limit".exec()?
     let kept = Set.new<str>()
-    for p in sql"SELECT image FROM clips WHERE image != ''".query_as<Picture>()? { kept.insert(p.image.clone()) }
+    for p in sql"SELECT image FROM clips WHERE image != ''".query_as<ImageName>()? { kept.insert(p.image.clone()) }
     for f in std.sys.Fs.list(images_dir(dir))? {
         let name = f.name[0..f.name.find(".") ?? f.name.len()]
         if !kept.contains(name) { std.sys.Fs.remove("${images_dir(dir)}/${f.name}")? }

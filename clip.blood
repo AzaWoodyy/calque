@@ -336,6 +336,12 @@ priv fn without_scheme(url: str) -> str {
     url[at + 3..]
 }
 
+/// The link to open: a bare `www.` address gets its scheme.
+pub fn link_of(text: str) -> str {
+    let url = text.trim()
+    if url.starts_with("www.") { "https://$url" } else { url.clone() }
+}
+
 /// The host of a link, or the link itself.
 pub fn host(url: str) -> str {
     let rest = without_scheme(url)

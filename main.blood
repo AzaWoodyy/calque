@@ -1,0 +1,31 @@
+/// The app: opens the history, then runs until macOS stops it.
+namespace presse
+
+pub fn main() -> u8 {
+    provide { ui.WindowHost, Mac, objc.Runtime, objc.DarwinAutoreleasePool, Board.Live, Desk.Live, std.sys.Host } {
+        let .Some(home) = std.sys.Env.var("HOME") else {
+            std.sys.Stdio.eprintln("presse: HOME is not set")
+            return 1
+        }
+        let dir = "$home/Library/Application Support/Presse"
+        try {
+            make_dirs(dir)?
+            // One Presse at a time: a second one would keep each clip twice.
+            let lock = std.sys.Fs.open("$dir/lock", .ReadWriteCreate)?
+            defer std.sys.Fs.close_quiet(move lock)
+            let .Ok(_) = try std.sys.Fs.lock(lock, .ExclusiveNonBlocking) else {
+                std.sys.Stdio.eprintln("presse: already running")
+                return 0
+            }
+            provide { sql.sqlite.Open("$dir/history.db", .{}) } {
+                open_store()?
+                let show = std.sys.Env.arg(0) == .Some("--show")
+                if !run(dir, Plan { show }) {
+                    std.sys.Stdio.eprintln("presse: another app holds ⌘⇧V")
+                    return 1
+                }
+            }
+            0
+        } catch { _ => { std.sys.Stdio.eprintln("presse: cannot open the history in $dir"); 1 } }
+    }
+}

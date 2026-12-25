@@ -1,0 +1,131 @@
+/// The window: opens it hidden, listens to ⌘⇧V, watches the pasteboard and feeds it images.
+namespace presse
+
+/// The V key.
+const HOTKEY_CODE: u32 = 9
+const POLL_MS: i64 = 400
+const PRUNE_MINUTES: i64 = 60
+/// The panel sits a little above the middle of the screen.
+const HEIGHT_SHARE: f32 = 0.56
+
+priv fn spec(s: State) -> ui.app.WindowSpec {
+    ui.app.WindowSpec {
+        kind: .FloatingPanel { size: ui.app.Size.new(PANEL_W, PANEL_H), origin: s.origin, visible: s.visible }
+        theme: if s.dark { .Dark } else { .Light }
+        capacity: 1024
+    }
+}
+
+priv fn glass(dark: bool) -> ui.GlassKnobs {
+    ui.GlassKnobs { appearance: if dark { .Dark } else { .Light }, ..ui.GlassKnobs.glass(.Regular, 22.0) }
+}
+
+/// The panel's place on the display that has the pointer.
+priv fn place(mut w: ui.Window) -> Option<ui.app.Point> needs { ui.WindowHost } {
+    let .Some(d) = w.display_at_pointer() else { return .None }
+    let r = d.visible_rect()
+    .Some(ui.app.Point.new(r.x + (r.w - PANEL_W) / 2.0, r.y + (r.h - PANEL_H) * HEIGHT_SHARE))
+}
+
+priv fn send_image(mut w: ui.Window, path: str) -> Picture needs { ui.WindowHost, std.sys.Fs } {
+    let none = Picture { id: ui.ImageId.none(), w: 0, h: 0 }
+    let .Ok(bytes) = try std.sys.Fs.read(path) else { return none }
+    let .Ok(img) = try image.decode(bytes, image.Caps.default()) else { return none }
+    Picture { id: w.upload_image(img.pixels, img.w.to_u64(), img.h.to_u64()), w: img.w, h: img.h }
+}
+
+/// Sends the images the panel is about to show, and frees the previews it no longer shows.
+/// Returns whether anything new was sent.
+priv fn send_images(s: State, mut pics: Pictures, mut w: ui.Window) -> bool needs { ui.WindowHost, std.sys.Fs } {
+    let sent = false
+    let at = s.list.shown()
+    for i in at.first..at.end {
+        if s.lines[i] is .Clip(ix) && s.items[ix].kind == .Image && !pics.all.contains(s.items[ix].image) {
+            let name = s.items[ix].image.clone()
+            pics.all.insert(name.clone(), send_image(mut w, thumb_path(s.dir, name)))
+            sent = true
+        }
+    }
+    let wanted = if s.current() is .Some(ix) && s.items[ix].kind == .Image { s.items[ix].image.clone() } else { "" }
+    if pics.preview != wanted {
+        if !pics.preview.is_empty() {
+            let key = preview_key(pics.preview)
+            if pics.find(key) is .Some(old) { w.release_image(old.id) }
+            let _ = pics.all.remove(key)
+        }
+        if !wanted.is_empty() {
+            pics.all.insert(preview_key(wanted), send_image(mut w, preview_path(s.dir, wanted)))
+            sent = true
+        }
+        pics.preview = wanted
+    }
+    sent
+}
+
+/// What a run does besides being the app: used to look at the panel without pressing keys.
+pub struct Plan {
+    pub show: bool = false
+    /// Messages sent one after the other once the panel is open.
+    pub script: Vec<Msg> = []
+    /// Then takes a picture of the window there and quits.
+    pub shot: str = ""
+}
+
+/// Runs the app until it is told to quit. Returns false when macOS refuses the ⌘⇧V hotkey.
+pub fn run(dir: str, move plan: Plan) -> bool needs { ui.WindowHost, Board, Desk, sql.Db, std.sys.Fs, std.sys.Clock } {
+    let s = State.new(dir)
+    let pics = Pictures {}
+    s.seen = Board.count()
+    let r = ui.app.Runner.open<ui.app.Main, Msg>()
+    defer r.close()
+    r.set_quit_policy(.Explicit)
+    let ready = false
+    let hotkey = true
+    let next_step: u64 = 0
+    let rest: u64 = 0
+    while r.next(mut s, { s, mut sh =>
+        sh.window_with(ui.app.MAIN, "Presse", spec(s))
+        sh.on_change() { info => .Focus(info.focused) }
+        sh.every("poll", std.time.millis(POLL_MS), .Tick)
+        sh.every("prune", std.time.millis(PRUNE_MINUTES * 60_000), .Prune)
+    }, { _, s, mut v => draw(s, pics, mut v) }, { mut s, move m, mut cmds => s.update(move m, mut cmds) }) {
+        if !ready {
+            ready = r.with_window(ui.app.MAIN) { mut w =>
+                hotkey = w.register_hotkey(HOTKEY, HOTKEY_CODE, ui.Mods { cmd: true, shift: true })
+                let _ = w.set_dock_icon_visible(false)
+            }
+            let _ = r.send(mut s, ui.app.MAIN, .Prune) { mut s, move m, mut cmds => s.update(move m, mut cmds) }
+            if plan.show { let _ = r.send(mut s, ui.app.MAIN, .Toggle) { mut s, move m, mut cmds => s.update(move m, mut cmds) } }
+            if !hotkey && !plan.show { return false }
+        }
+        if s.opening || s.visible {
+            let sent = false
+            let _ = r.with_window(ui.app.MAIN) { mut w =>
+                if s.opening {
+                    s.origin = place(mut w)
+                    let _ = w.set_glass(glass(s.dark))
+                }
+                sent = send_images(s, mut pics, mut w)
+            }
+            if s.opening { let _ = r.send(mut s, ui.app.MAIN, .Shown) { mut s, move m, mut cmds => s.update(move m, mut cmds) } }
+            if sent { r.invalidate(ui.app.MAIN) }
+        }
+        if plan.show && s.visible {
+            // A few turns between two steps, so that the window has drawn the last one.
+            rest += 1
+            r.wake_now()
+            if rest > 20 {
+                rest = 0
+                if next_step < plan.script.len() {
+                    let m = plan.script[next_step].clone()
+                    next_step += 1
+                    let _ = r.send(mut s, ui.app.MAIN, move m) { mut s, move m, mut cmds => s.update(move m, mut cmds) }
+                } else if !plan.shot.is_empty() {
+                    let _ = r.with_window(ui.app.MAIN) { mut w => let _ = w.screenshot(plan.shot) }
+                    return true
+                }
+            }
+        }
+    }
+    true
+}

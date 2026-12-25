@@ -46,6 +46,8 @@ pub service Desk {
     fn trusted(ask: bool) -> bool
     /// Presses ⌘V in the app in front.
     fn press_paste()
+    /// Whether the Mac is in dark mode.
+    fn dark() -> bool
     fn open_link(url: str) -> bool
     /// Shows a file in the Finder.
     fn reveal(path: str) -> bool
@@ -61,6 +63,7 @@ pub service Desk {
 @derive(Copy) pub struct NsRep {}
 @derive(Copy) pub struct Workspace {}
 @derive(Copy) pub struct RunningApp {}
+@derive(Copy) pub struct Defaults {}
 @derive(Copy) @repr(transparent) pub struct CgEvent { priv raw: u64 }
 @derive(Copy) @repr(transparent) pub struct CgSource { priv raw: u64 }
 
@@ -113,6 +116,10 @@ extern service Mac {
     @objc("bundleURL") fn app_url(a: objc.Id<RunningApp>) -> Option<objc.Id<objc.NsUrl>>
     @objc("openURL:") fn open_url(w: objc.Id<Workspace>, u: objc.Id<objc.NsUrl>) -> bool
     @objc("selectFile:inFileViewerRootedAtPath:") fn select_file(w: objc.Id<Workspace>, f: objc.Id<objc.NsString>, root: objc.Id<objc.NsString>) -> bool
+
+    @objc_class("NSUserDefaults") fn defaults_class() -> objc.ObjcClass
+    @objc("standardUserDefaults") fn defaults(c: objc.ObjcClass) -> Option<objc.Id<Defaults>>
+    @objc("stringForKey:") fn setting(d: objc.Id<Defaults>, key: objc.Id<objc.NsString>) -> Option<objc.Id<objc.NsString>>
 
     fn trusted_with(options: objc.Id<NsDict>) -> bool = "AXIsProcessTrustedWithOptions"
     fn key_event(source: Option<CgSource>, key: u16, down: bool) -> Option<CgEvent> = "CGEventCreateKeyboardEvent"
@@ -339,6 +346,19 @@ pub layer Desk.Live: Desk needs { Mac, objc.AutoreleasePool } {
     fn press_paste() {
         press(KEY_V, true, FLAG_COMMAND)
         press(KEY_V, false, FLAG_COMMAND)
+    }
+
+    fn dark() -> bool {
+        objc.with_autorelease_pool() {
+            let .Some(d) = Mac.defaults(Mac.defaults_class()) else { return true }
+            defer objc.end_autoreleased(move d)
+            let .Some(key) = Mac.string(Mac.string_class(), c"AppleInterfaceStyle") else { return true }
+            defer objc.end_autoreleased(move key)
+            // The setting is only there in dark mode.
+            let .Some(style) = Mac.setting(d, key) else { return false }
+            defer objc.end_autoreleased(move style)
+            Mac.utf8(style) == .Some("Dark")
+        }
     }
 
     fn open_link(url: str) -> bool {

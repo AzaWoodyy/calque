@@ -1,0 +1,86 @@
+/// A Mac that is not there: a pasteboard and a desktop in memory, for the tests and the demo.
+namespace presse
+
+pub struct FakeState {
+    pub count: i64 = 0
+    pub paper: Option<Paper> = .None
+    pub secret: bool = false
+    pub trusted: bool = true
+    pub dark: bool = true
+    pub front: Source = Source {}
+    pub asked: i64 = 0
+    pub pastes: i64 = 0
+    pub opened: Vec<str> = []
+}
+
+/// Steers `FakeMac` and tells what happened to it.
+pub service Fake {
+    /// An app copies something.
+    fn copy(p: Paper, from_app: Source)
+    /// An app clears the pasteboard, or puts a secret on it.
+    fn clear(secret: bool)
+    fn set_trusted(on: bool)
+    fn set_dark(on: bool)
+    fn on_board() -> Option<Paper>
+    fn asked() -> i64
+    fn pastes() -> i64
+    fn opened() -> Vec<str>
+}
+
+pub layer FakeMac: Board, Desk, Fake {
+    let state: std.sync.Shared<std.sync.Mutex<FakeState>> = std.sync.Shared.new_mutex<FakeState>(FakeState {})
+
+    fn count() -> i64 { std.sync.Shared.with_mutex<FakeState, i64>(state) { mut f => f.count } }
+    fn read() -> Reading {
+        std.sync.Shared.with_mutex<FakeState, Reading>(state) { mut f =>
+            if f.secret { return .Secret }
+            if f.paper is .Some(p) { .Clip(p.clone()) } else { .Empty }
+        }
+    }
+    fn write(p: Paper) -> i64 {
+        std.sync.Shared.with_mutex<FakeState, i64>(state) { mut f =>
+            f.paper = .Some(p.clone())
+            f.secret = false
+            f.count += 1
+            f.count
+        }
+    }
+
+    fn front() -> Source { std.sync.Shared.with_mutex<FakeState, Source>(state) { mut f => f.front.clone() } }
+    fn trusted(ask: bool) -> bool {
+        std.sync.Shared.with_mutex<FakeState, bool>(state) { mut f =>
+            if ask { f.asked += 1 }
+            f.trusted
+        }
+    }
+    fn press_paste() { std.sync.Shared.with_mutex<FakeState, ()>(state) { mut f => f.pastes += 1 } }
+    fn dark() -> bool { std.sync.Shared.with_mutex<FakeState, bool>(state) { mut f => f.dark } }
+    fn open_link(url: str) -> bool {
+        std.sync.Shared.with_mutex<FakeState, bool>(state) { mut f => f.opened.push(url.clone()); true }
+    }
+    fn reveal(path: str) -> bool {
+        std.sync.Shared.with_mutex<FakeState, bool>(state) { mut f => f.opened.push(path.clone()); true }
+    }
+
+    fn copy(p: Paper, from_app: Source) {
+        std.sync.Shared.with_mutex<FakeState, ()>(state) { mut f =>
+            f.paper = .Some(p.clone())
+            f.secret = false
+            f.front = from_app.clone()
+            f.count += 1
+        }
+    }
+    fn clear(secret: bool) {
+        std.sync.Shared.with_mutex<FakeState, ()>(state) { mut f =>
+            f.paper = .None
+            f.secret = secret
+            f.count += 1
+        }
+    }
+    fn set_trusted(on: bool) { std.sync.Shared.with_mutex<FakeState, ()>(state) { mut f => f.trusted = on } }
+    fn set_dark(on: bool) { std.sync.Shared.with_mutex<FakeState, ()>(state) { mut f => f.dark = on } }
+    fn on_board() -> Option<Paper> { std.sync.Shared.with_mutex<FakeState, Option<Paper>>(state) { mut f => f.paper.clone() } }
+    fn asked() -> i64 { std.sync.Shared.with_mutex<FakeState, i64>(state) { mut f => f.asked } }
+    fn pastes() -> i64 { std.sync.Shared.with_mutex<FakeState, i64>(state) { mut f => f.pastes } }
+    fn opened() -> Vec<str> { std.sync.Shared.with_mutex<FakeState, Vec<str>>(state) { mut f => f.opened.clone() } }
+}
