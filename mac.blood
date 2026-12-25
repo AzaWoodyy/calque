@@ -131,6 +131,10 @@ extern service Mac {
     @objc("stringForKey:") fn setting(d: objc.Id<Defaults>, key: objc.Id<objc.NsString>) -> Option<objc.Id<objc.NsString>>
 
     fn trusted_with(options: objc.Id<NsDict>) -> bool = "AXIsProcessTrustedWithOptions"
+    fn may_post() -> bool = "CGPreflightPostEventAccess"
+    fn ask_to_post() -> bool = "CGRequestPostEventAccess"
+    fn event_source(state: i32) -> Option<CgSource> = "CGEventSourceCreate"
+    fn release_source(s: CgSource) = "CFRelease"
     fn key_event(source: Option<CgSource>, key: u16, down: bool) -> Option<CgEvent> = "CGEventCreateKeyboardEvent"
     fn set_flags(e: CgEvent, flags: u64) = "CGEventSetFlags"
     fn post(tap: u32, e: CgEvent) = "CGEventPost"
@@ -333,14 +337,16 @@ pub layer Board.Live: Board needs { Mac, objc.AutoreleasePool } {
 
 /// The V key, which sits in the same place on QWERTY and AZERTY keyboards.
 const KEY_V: u16 = 9
-const FLAG_COMMAND: u64 = 0x100000
-/// Where the event enters the system: as if from the keyboard.
-const TAP_HID: u32 = 0
+/// ⌘, held with the left key: some apps look at which of the two it is.
+const FLAG_LEFT_COMMAND: u64 = 0x100008
+/// The keys as the login session sees them, and where our event joins them.
+const SOURCE_SESSION: i32 = 0
+const TAP_SESSION: u32 = 1
 
-priv fn press(key: u16, down: bool, flags: u64) needs { Mac } {
-    let .Some(e) = Mac.key_event(.None, key, down) else { return }
+priv fn press(source: Option<CgSource>, key: u16, down: bool, flags: u64) needs { Mac } {
+    let .Some(e) = Mac.key_event(source, key, down) else { return }
     Mac.set_flags(e, flags)
-    Mac.post(TAP_HID, e)
+    Mac.post(TAP_SESSION, e)
     Mac.release_event(e)
 }
 
@@ -362,7 +368,7 @@ pub fn fonts_dir() -> str needs { Mac, objc.AutoreleasePool } {
     "${me[0..at]}/Contents/Resources/Fonts"
 }
 
-pub layer Desk.Live: Desk needs { Mac, objc.AutoreleasePool, std.sys.Process } {
+pub layer Desk.Live: Desk needs { Mac, objc.AutoreleasePool, std.sys.Process, std.sys.Stdio } {
     fn fetch_icons(sites: Vec<str>) {
         let me = my_path()
         if me.is_empty() { return }
@@ -405,8 +411,14 @@ pub layer Desk.Live: Desk needs { Mac, objc.AutoreleasePool, std.sys.Process } {
     }
 
     fn press_paste() {
-        press(KEY_V, true, FLAG_COMMAND)
-        press(KEY_V, false, FLAG_COMMAND)
+        // macOS can grant Accessibility and still drop our keys without a word: sending them is a
+        // right of its own, to be asked for. Its answer can be wrong, so the keys are sent anyway.
+        let allowed = Mac.may_post() || Mac.ask_to_post()
+        let source = Mac.event_source(SOURCE_SESSION)
+        press(source, KEY_V, true, FLAG_LEFT_COMMAND)
+        press(source, KEY_V, false, FLAG_LEFT_COMMAND)
+        if source is .Some(s) { Mac.release_source(s) }
+        std.sys.Stdio.eprintln("calque: sent ⌘V, allowed: $allowed")
     }
 
     fn dark() -> bool {
