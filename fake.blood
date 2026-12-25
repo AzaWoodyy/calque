@@ -11,6 +11,7 @@ pub struct FakeState {
     pub asked: i64 = 0
     pub pastes: i64 = 0
     pub opened: Vec<str> = []
+    pub sites: Vec<str> = []
 }
 
 /// Steers `FakeMac` and tells what happened to it.
@@ -25,6 +26,8 @@ pub service Fake {
     fn asked() -> i64
     fn pastes() -> i64
     fn opened() -> Vec<str>
+    /// The sites whose logos the app asked for.
+    fn sites() -> Vec<str>
 }
 
 pub layer FakeMac: Board, Desk, Fake {
@@ -62,6 +65,10 @@ pub layer FakeMac: Board, Desk, Fake {
         std.sync.Shared.with_mutex<FakeState, bool>(state) { mut f => f.opened.push(path.clone()); true }
     }
 
+    fn fetch_icons(sites: Vec<str>) {
+        std.sync.Shared.with_mutex<FakeState, ()>(state) { mut f => for s in sites { f.sites.push(s.clone()) } }
+    }
+
     fn copy(p: Paper, from_app: Source) {
         std.sync.Shared.with_mutex<FakeState, ()>(state) { mut f =>
             f.paper = .Some(p.clone())
@@ -83,4 +90,5 @@ pub layer FakeMac: Board, Desk, Fake {
     fn asked() -> i64 { std.sync.Shared.with_mutex<FakeState, i64>(state) { mut f => f.asked } }
     fn pastes() -> i64 { std.sync.Shared.with_mutex<FakeState, i64>(state) { mut f => f.pastes } }
     fn opened() -> Vec<str> { std.sync.Shared.with_mutex<FakeState, Vec<str>>(state) { mut f => f.opened.clone() } }
+    fn sites() -> Vec<str> { std.sync.Shared.with_mutex<FakeState, Vec<str>>(state) { mut f => f.sites.clone() } }
 }

@@ -72,6 +72,8 @@ pub struct State {
     pub empty_tries: u8 = 0
     /// Something the user must know, shown at the bottom.
     pub note: str = ""
+    /// When the logo of each site was last asked for.
+    pub asked_sites: Map<str, i64> = Map.new<str, i64>()
 }
 
 pub fn State.new(dir: str) -> State { State { dir: dir.clone() } }
@@ -219,8 +221,29 @@ priv fn State.tick(mut s: State) needs { Board, Desk, sql.Db, std.sys.Fs, std.sy
             s.empty_tries = 0
             let source = if p.remote { Source { name: "Autre appareil" } } else { Desk.front() }
             if add(s.dir, p, source, now())? is .Some(_) { s.reload()? }
+            s.fetch_icons()
         }
     }
+}
+
+/// A site without a logo, or a Mac without a network, is asked again after this long.
+const ASK_AGAIN_MS: i64 = 6 * 3_600_000
+/// How many sites are asked at a time.
+const SITES: u64 = 60
+
+/// Asks for the logos that the links of the history miss.
+priv fn State.fetch_icons(mut s: State) needs { Desk, std.sys.Fs, std.sys.Clock } {
+    let missing: Vec<str> = []
+    for it in s.items {
+        if missing.len() == SITES { break }
+        if it.kind != .Link { continue }
+        let site = site_of(it.text)
+        if site.is_empty() { continue }
+        if now() - (s.asked_sites.get(site) ?? -ASK_AGAIN_MS) < ASK_AGAIN_MS { continue }
+        s.asked_sites.insert(site.clone(), now())
+        if !(std.sys.Fs.exists(icon_path(s.dir, site)) ?? false) { missing.push(site) }
+    }
+    if !missing.is_empty() { Desk.fetch_icons(missing) }
 }
 
 /// Puts the selected clip on the pasteboard and moves it to the top of the history.
@@ -256,6 +279,7 @@ priv fn State.act(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { B
             s.trusted = Desk.trusted(false)
             s.dark = Desk.dark()
             s.reload()?
+            s.fetch_icons()
             s.select_latest()
             s.opening = true
         }

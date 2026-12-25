@@ -1,0 +1,170 @@
+/// The logos of the sites whose links are in the history.
+///
+/// Another process of Calque fetches them (`calque --icons HOST...`): a site is an outside party,
+/// so its answers are read away from the history and cannot freeze or stop the panel. Only the
+/// host of a link goes out, never its path, and only to that host.
+namespace calque
+
+/// Fetches a page or an image; a failure is an empty answer.
+pub service Web {
+    fn get(url: str) -> Reply
+    /// The image in `bytes` as a PNG, for the formats that only macOS reads; empty when it cannot.
+    fn as_png(bytes: [u8]) -> Vec<u8>
+}
+
+pub struct Reply {
+    /// Where the redirects ended.
+    pub url: str = ""
+    pub body: Vec<u8> = []
+}
+
+pub layer Web.Live: Web needs { http.Client, Mac, objc.AutoreleasePool } {
+    fn get(url: str) -> Reply {
+        let req = http.ClientRequest.get(url)
+            .with_timeout(http.ClientTimeout { total_ms: WAIT_MS })
+            .with_max_response_bytes(MAX_REPLY)
+        let .Ok(r) = try http.execute_with_redirects(req, http.RedirectConfig {}) else { return Reply {} }
+        if !r.is_ok() { return Reply {} }
+        Reply { url: r.url.clone(), body: r.body.clone() }
+    }
+    fn as_png(bytes: [u8]) -> Vec<u8> { image_as_png(bytes) }
+}
+
+const WAIT_MS: u64 = 8_000
+const MAX_REPLY: u64 = 3_000_000
+/// The side of a stored logo, in pixels: the badge on a Retina screen, with some room.
+const ICON: u32 = 64
+/// Smaller than this, a logo is a blur or a tracking pixel.
+const MIN_ICON: u32 = 16
+/// How many logos named by a page are tried.
+const TRIES: u64 = 3
+
+pub fn icons_dir(dir: str) -> str { "$dir/icons" }
+pub fn icon_path(dir: str, site: str) -> str { "$dir/icons/$site.png" }
+
+/// Names that only mean something on a local network.
+const LOCAL: [str; 9] = ["local", "localhost", "lan", "home", "internal", "intranet", "corp", "test", "arpa"]
+
+/// The public host a link points to, or "" when there is none to ask: an address, a port, a login
+/// or a local name. What comes out is safe as a file name.
+pub fn site_of(text: str) -> str {
+    let url = link_of(text)
+    let .Ok(at) = try url.find("://") else { return "" }
+    let scheme = url[0..at].lower()
+    if scheme != "https" && scheme != "http" { return "" }
+    let rest = url[at + 3..]
+    let end = rest.len()
+    for stop in ["/", "?", "#"] {
+        end = std.num.min(end, rest.find(stop) ?? end)
+    }
+    let name = rest[0..end].lower()
+    if name.is_empty() || name.len() > 253 { return "" }
+    for b in std.bytes.of_str(name) {
+        if !((b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '.' || b == '-') { return "" }
+    }
+    let labels = name.split(".")
+    if labels.len() < 2 { return "" }
+    for l in labels { if l.is_empty() || l.starts_with("-") { return "" } }
+    let last = labels[labels.len() - 1]
+    for l in LOCAL { if last == l { return "" } }
+    // Every public ending has a letter first; an address does not.
+    let first = std.bytes.of_str(last)[0]
+    if first >= '0' && first <= '9' { return "" }
+    name
+}
+
+/// Fetches the logo of each site into the folder. A site without one leaves nothing.
+pub fn fetch_icons(dir: str, sites: [str]) needs { Web, std.sys.Fs } {
+    for asked in sites {
+        let site = site_of("https://$asked")
+        if site.is_empty() { continue }
+        let png = icon_of(site)
+        if !png.is_empty() { let _ = try std.sys.Fs.write_atomic(icon_path(dir, site), png) }
+    }
+}
+
+/// The logo of a site, ready to draw: what it gives phones, else what its page names, else its old
+/// tab icon.
+priv fn icon_of(site: str) -> Vec<u8> needs { Web } {
+    let touch = drawn(Web.get("https://$site/apple-touch-icon.png").body)
+    if !touch.is_empty() { return touch }
+    let page = Web.get("https://$site/")
+    let tries: u64 = 0
+    for url in icon_links(std.text.from_utf8_lossy(page.body), page.url) {
+        if tries == TRIES { break }
+        tries += 1
+        let named = drawn(Web.get(url).body)
+        if !named.is_empty() { return named }
+    }
+    drawn(Web.get("https://$site/favicon.ico").body)
+}
+
+/// The image made small, on white: many logos are dark on nothing, and would vanish on dark glass.
+priv fn drawn(bytes: [u8]) -> Vec<u8> needs { Web } {
+    if bytes.is_empty() { return [] }
+    try {
+        let full = try { image.decode(bytes, image.Caps.default())? } catch { _ => image.decode(Web.as_png(bytes), image.Caps.default())? }
+        if std.num.min(full.w, full.h) < MIN_ICON { return [] }
+        let (w, h) = fit(full.w, full.h, ICON)
+        let small = image.resize(full, w, h)?
+        let px = small.pixels.clone()
+        let i: u64 = 0
+        while i + 3 < px.len() {
+            let a = px[i + 3].to_u32()
+            for c in 0..3 { px[i + c] = ((px[i + c].to_u32() * a + 255 * (255 - a)) / 255).to_u8() }
+            px[i + 3] = 255
+            i += 4
+        }
+        image.png_encode(image.Image { w, h, pixels: px })?
+    } catch { _ => [] }
+}
+
+/// The logos a page names in its `<link>` tags, best first: the ones for phones, then the largest.
+pub fn icon_links(html: str, page: str) -> Vec<str> {
+    let found: Vec<(i64, str)> = []
+    let parts = html.split("<link")
+    for i in 1..parts.len() {
+        let end = parts[i].find(">") ?? parts[i].len()
+        let tag = parts[i][0..end]
+        let rel = attribute(tag, "rel").lower()
+        let href = attribute(tag, "href").replace("&amp;", "&")
+        if !rel.contains("icon") || rel.contains("mask-icon") || href.lower().contains(".svg") { continue }
+        let url = resolve(page, href)
+        if url.is_empty() { continue }
+        let size = std.text.parse_i64(attribute(tag, "sizes").split("x")[0]) ?? 0
+        let score: i64 = if rel.contains("apple-touch-icon") { 10_000 + size } else { size }
+        found.push((score, url))
+    }
+    found.sort_by() { a, b => b.0.cmp(a.0) }
+    [f.1.clone() for f in found]
+}
+
+/// The value of an attribute, quoted or not; "" when it is not there.
+priv fn attribute(tag: str, name: str) -> str {
+    for sep in [" ", "\n", "\t", "\"", "'"] {
+        let mark = "$sep$name="
+        let .Ok(at) = try tag.find(mark) else { continue }
+        let rest = tag[at + mark.len()..]
+        for q in ["\"", "'"] {
+            if rest.starts_with(q) {
+                let inner = rest[1..]
+                return inner[0..inner.find(q) ?? inner.len()].trim().clone()
+            }
+        }
+        return rest[0..rest.find(" ") ?? rest.len()].trim().clone()
+    }
+    ""
+}
+
+/// The https address of `href` in `page`, or "" when it leads anywhere else.
+priv fn resolve(page: str, href: str) -> str {
+    let url = if href.starts_with("//") { "https:$href" }
+        else if href.contains(":") { href.clone() }
+        else if href.is_empty() || !page.starts_with("https://") { "" }
+        else {
+            let path = page[8..].find("/") ?? page.len() - 8
+            let origin = page[0..8 + path]
+            if href.starts_with("/") { "$origin$href" } else { "$origin/$href" }
+        }
+    if url.starts_with("https://") && !site_of(url).is_empty() { url } else { "" }
+}

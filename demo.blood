@@ -1,9 +1,10 @@
 /// Opens the panel on made-up clips and takes a picture of it. Nothing of the user's is read:
 /// the pasteboard and the desktop are fakes, the history is in memory.
 ///
-/// `-` in place of the picture leaves the panel open.
+/// `-` in place of the picture leaves the panel open. `sites` fetches the logos of the sample links
+/// from the real sites.
 ///
-///     calque-demo SHOT.png [light] [untrusted] [empty] [menu] [select KIND] [search WORDS]
+///     calque-demo SHOT.png [light] [untrusted] [empty] [menu] [sites] [select KIND] [search WORDS]
 namespace calque.demo
 
 const SAFARI: (str, str) = ("Safari", "/Applications/Safari.app")
@@ -55,6 +56,7 @@ priv fn seed(dir: str) needs { sql.Db, std.sys.Fs, std.sys.Clock } fails { sql.E
         (3 * hour, "git log --oneline --graph", TERMINAL, "")
         (2 * hour, "#1E90FF", SAFARI, "https://example.com/couleurs")
         (hour, "https://github.com/anomalyco/blood", SAFARI, "")
+        (hour / 2, "https://x.com/apple", SAFARI, "")
         (2 * minute, "Le presse-papiers garde ce que tu copies pendant un mois, puis l’oublie. Ce que tu épingles reste.", SAFARI, "https://example.com/article")
     ]
     for (ago, text, app, page) in put {
@@ -70,7 +72,7 @@ pub fn main() -> u8 fails { sql.Error } {
         let args: Vec<str> = []
         let i: u64 = 0
         while std.sys.Env.arg(i) is .Some(a) { args.push(a); i += 1 }
-        if args.is_empty() { std.sys.Stdio.eprintln("usage: calque-demo SHOT.png [light] [untrusted] [empty] [menu] [select KIND] [search WORDS]"); return 2 }
+        if args.is_empty() { std.sys.Stdio.eprintln("usage: calque-demo SHOT.png [light] [untrusted] [empty] [menu] [sites] [select KIND] [search WORDS]"); return 2 }
         try {
             let dir = std.r#test.TempDir.with_prefix("calque-demo")?
             defer std.r#test.TempDir.close(move dir)?
@@ -78,6 +80,7 @@ pub fn main() -> u8 fails { sql.Error } {
             calque.open_store()?
             let script: Vec<calque.Msg> = []
             let empty = false
+            let sites = false
             let kind = ""
             for j in 1..args.len() {
                 let next = if j + 1 < args.len() { args[j + 1].clone() } else { "" }
@@ -85,6 +88,7 @@ pub fn main() -> u8 fails { sql.Error } {
                     "light" => calque.Fake.set_dark(false)
                     "untrusted" => calque.Fake.set_trusted(false)
                     "empty" => empty = true
+                    "sites" => sites = true
                     "select" => kind = next
                     "search" => script.push(.Search(next))
                     "menu" => script.push(.Menu)
@@ -92,6 +96,11 @@ pub fn main() -> u8 fails { sql.Error } {
                 }
             }
             if !empty { seed(dir.path())? }
+            if sites {
+                provide { calque.Mac, objc.Runtime, objc.DarwinAutoreleasePool, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig.default()), calque.Web.Live } {
+                    calque.fetch_icons(dir.path(), ["github.com", "x.com", "developer.apple.com"])
+                }
+            }
             for it in calque.load()? { if it.kind.tag() == kind { script.push(.Click(it.id)); break } }
             let _ = calque.run(dir.path(), calque.Plan { show: true, script, shot: if args[0] == "-" { "" } else { args[0].clone() } })
             0

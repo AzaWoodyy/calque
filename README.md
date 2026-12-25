@@ -12,7 +12,9 @@ A clipboard history for macOS, written entirely in [Blood](https://github.com/an
 | ⌘P, ⌘O, ⌘⌫ | Pin, open, delete |
 | Esc | Close the menu, clear the search, then close |
 
-Passwords that an app marks as concealed or transient are never stored. Everything stays on the Mac, in `~/Library/Application Support/Calque`.
+Passwords that an app marks as concealed or transient are never stored. The history stays on the Mac, in `~/Library/Application Support/Calque`.
+
+A link shows the logo of its site. Calque asks that site for it over https, once, from a separate process. The site learns that someone at your address wants its logo, never which page you copied. A page may name a logo kept on another host, which is then asked too. Local names, addresses, ports and links with a login are never asked.
 
 ## Build and install
 

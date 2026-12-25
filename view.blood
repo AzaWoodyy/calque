@@ -59,6 +59,9 @@ pub struct Pictures {
 @derive(Copy, Eq)
 pub struct Picture { pub id: ui.ImageId, pub w: u32, pub h: u32 }
 
+/// The name of a site's logo among the pictures; no image has a colon in its name.
+pub fn icon_key(site: str) -> str { "site:$site" }
+
 pub fn Pictures.find(p: Pictures, name: str) -> Option<Picture> {
     let .Ok(found) = try p.all.get(name) else { return .None }
     if found.id.is_none() { .None } else { .Some(found) }
@@ -260,6 +263,9 @@ priv fn badge(it: Item, pics: Pictures, k: Ink, mut v: ui.View<Msg>) {
         } else if it.kind == .Image && pics.find(it.image) is .Some(p) {
             let (w, h) = cover(p, BADGE)
             v.image("thumb", ui.Size { w, h }, p.id)
+        } else if it.kind == .Link && pics.find(icon_key(site_of(it.text))) is .Some(p) {
+            let (w, h) = cover(p, BADGE)
+            v.image("site", ui.Size { w, h }, p.id)
         } else if it.kind == .File {
             v.icon("file", it.text.lines()[0], ui.Size { w: BADGE, h: BADGE }, ui.IconSpec { kind: .File, tint: .Native })
         } else {

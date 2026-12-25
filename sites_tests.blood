@@ -1,0 +1,74 @@
+namespace calque
+
+/// A web of a few addresses, which remembers what was asked.
+priv service Asked { fn urls() -> Vec<str> }
+priv layer FakeWeb(pages: Vec<(str, Vec<u8>)>, native: Vec<u8>): Web, Asked {
+    let seen: std.sync.Shared<std.sync.Mutex<Vec<str>>> = std.sync.Shared.new_mutex<Vec<str>>([])
+    fn get(url: str) -> Reply {
+        std.sync.Shared.with_mutex<Vec<str>, ()>(seen) { mut s => s.push(url.clone()) }
+        for p in pages { if p.0 == url { return Reply { url: url.clone(), body: p.1.clone() } } }
+        Reply {}
+    }
+    fn as_png(bytes: [u8]) -> Vec<u8> { if std.text.from_utf8_lossy(bytes) == "ico" { native.clone() } else { [] } }
+    fn urls() -> Vec<str> { std.sync.Shared.with_mutex<Vec<str>, Vec<str>>(seen) { mut s => s.clone() } }
+}
+
+test "a link gives the host to ask, and only a public one" {
+    assert site_of("https://x.com/someone/status/1?s=20") == "x.com"
+    assert site_of("www.lemonde.fr") == "www.lemonde.fr"
+    assert site_of("HTTP://News.Example.org#top") == "news.example.org"
+    for url in ["http://localhost:3000/a", "https://localhost", "http://192.168.1.1/", "https://10.0.0.1", "https://nas.local/x", "https://wiki.corp", "https://a.fr:8443/x", "https://me:secret@a.fr/x", "ftp://a.fr", "https://../../etc", "https://a..fr", "https://-x.fr", "https://é.fr", "mailto:a@b.fr", ""] {
+        assert site_of(url) == ""
+    }
+}
+
+test "a page names its logos, the best first" {
+    let html = """
+        <link rel="stylesheet" href="/a.css"><link rel=icon href=/small.png sizes=16x16>
+        <link rel="icon" sizes="192x192" href="//cdn.a.fr/big.png?a=1&amp;b=2">
+        <link href="touch.png" rel="apple-touch-icon">
+        <link rel="mask-icon" href="/m.png"><link rel="icon" href="/v.svg">
+        <link rel="icon" href="http://a.fr/plain.png"><link rel="icon" href="https://192.168.1.1/x.png"><link rel="icon" href="data:image/png;base64,AA">
+        """
+    assert icon_links(html, "https://www.a.fr/home") == ["https://www.a.fr/touch.png", "https://cdn.a.fr/big.png?a=1&b=2", "https://www.a.fr/small.png"]
+    assert icon_links(html, "").len() == 1
+    assert icon_links("", "https://a.fr/").is_empty()
+}
+
+test "a logo is stored small and on white; only the host is asked" {
+    let clear = image.png_encode(image.Image { w: 180, h: 180, pixels: Vec.filled<u8>(180 * 180 * 4, 0) })?
+    provide { std.sys.MemFs, FakeWeb([("https://a.fr/apple-touch-icon.png", clear)], []) } {
+        make_dirs(DIR)?
+        fetch_icons(DIR, ["a.fr", "../b.fr", "localhost"])
+        assert Asked.urls() == ["https://a.fr/apple-touch-icon.png"]
+        let icon = image.decode(std.sys.Fs.read(icon_path(DIR, "a.fr"))?, image.Caps.default())?
+        assert icon.w == 64 && icon.h == 64
+        assert icon.pixels[0] == 255 && icon.pixels[3] == 255
+        assert std.sys.Fs.list(icons_dir(DIR))?.len() == 1
+    }
+}
+
+test "without a phone logo, the page then the tab icon are tried" {
+    let page = std.bytes.of_str("<link rel=\"icon\" href=\"/i.png\">").clone()
+    let ico = std.bytes.of_str("ico").clone()
+    provide { std.sys.MemFs, FakeWeb([("https://a.fr/", page), ("https://a.fr/i.png", png(32, 32, 9)?), ("https://b.fr/favicon.ico", ico), ("https://c.fr/favicon.ico", png(1, 1, 9)?)], png(32, 32, 9)?) } {
+        make_dirs(DIR)?
+        fetch_icons(DIR, ["a.fr", "b.fr", "c.fr"])
+        assert std.sys.Fs.exists(icon_path(DIR, "a.fr"))?
+        assert std.sys.Fs.exists(icon_path(DIR, "b.fr"))?
+        // One pixel is no logo.
+        assert !std.sys.Fs.exists(icon_path(DIR, "c.fr"))?
+    }
+}
+
+test "a logo goes with the last link to its site" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        ready()?
+        let _ = add(DIR, Paper { text: "https://old.fr/a" }, Source {}, NOW - KEEP_MS - 1)?
+        let _ = add(DIR, Paper { text: "https://kept.fr/a" }, Source {}, NOW)?
+        for s in ["old.fr", "kept.fr"] { std.sys.Fs.write_atomic(icon_path(DIR, s), png(16, 16, 9)?)? }
+        assert prune(DIR, NOW)? == 1
+        assert !std.sys.Fs.exists(icon_path(DIR, "old.fr"))?
+        assert std.sys.Fs.exists(icon_path(DIR, "kept.fr"))?
+    }
+}

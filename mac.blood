@@ -51,6 +51,8 @@ pub service Desk {
     fn open_link(url: str) -> bool
     /// Shows a file in the Finder.
     fn reveal(path: str) -> bool
+    /// Has the logos of these sites fetched into the folder, without waiting for them.
+    fn fetch_icons(sites: Vec<str>)
 }
 
 // ---- Bindings ----
@@ -64,6 +66,7 @@ pub service Desk {
 @derive(Copy) pub struct Workspace {}
 @derive(Copy) pub struct RunningApp {}
 @derive(Copy) pub struct Defaults {}
+@derive(Copy) pub struct NsBundle {}
 @derive(Copy) @repr(transparent) pub struct CgEvent { priv raw: u64 }
 @derive(Copy) @repr(transparent) pub struct CgSource { priv raw: u64 }
 
@@ -116,6 +119,10 @@ extern service Mac {
     @objc("bundleURL") fn app_url(a: objc.Id<RunningApp>) -> Option<objc.Id<objc.NsUrl>>
     @objc("openURL:") fn open_url(w: objc.Id<Workspace>, u: objc.Id<objc.NsUrl>) -> bool
     @objc("selectFile:inFileViewerRootedAtPath:") fn select_file(w: objc.Id<Workspace>, f: objc.Id<objc.NsString>, root: objc.Id<objc.NsString>) -> bool
+
+    @objc_class("NSBundle") fn bundle_class() -> objc.ObjcClass
+    @objc("mainBundle") fn bundle(c: objc.ObjcClass) -> Option<objc.Id<NsBundle>>
+    @objc("executablePath") fn program(b: objc.Id<NsBundle>) -> Option<objc.Id<objc.NsString>>
 
     @objc_class("NSUserDefaults") fn defaults_class() -> objc.ObjcClass
     @objc("standardUserDefaults") fn defaults(c: objc.ObjcClass) -> Option<objc.Id<Defaults>>
@@ -202,7 +209,20 @@ priv fn tiff_as_png(p: objc.Id<Pasteboard>) -> Vec<u8> needs { Mac, objc.Autorel
     defer objc.end_autoreleased(move kind)
     let .Some(tiff) = Mac.data_for(p, kind) else { return [] }
     defer objc.end_autoreleased(move tiff)
-    let .Some(rep) = Mac.rep(Mac.rep_class(), tiff) else { return [] }
+    data_as_png(tiff)
+}
+
+/// Any image macOS reads, as a PNG; empty when it is not one.
+pub fn image_as_png(bytes: [u8]) -> Vec<u8> needs { Mac, objc.AutoreleasePool } {
+    objc.with_autorelease_pool() {
+        let .Some(d) = Mac.data(Mac.data_class(), bytes, bytes.len()) else { return [] }
+        defer objc.end_autoreleased(move d)
+        data_as_png(d)
+    }
+}
+
+priv fn data_as_png(d: objc.Id<objc.NsData>) -> Vec<u8> needs { Mac, objc.AutoreleasePool } {
+    let .Some(rep) = Mac.rep(Mac.rep_class(), d) else { return [] }
     defer objc.end_autoreleased(move rep)
     let .Some(props) = Mac.dict(Mac.dict_class()) else { return [] }
     defer objc.end_autoreleased(move props)
@@ -315,7 +335,28 @@ priv fn press(key: u16, down: bool, flags: u64) needs { Mac } {
     Mac.release_event(e)
 }
 
-pub layer Desk.Live: Desk needs { Mac, objc.AutoreleasePool } {
+/// Where this program is on the disk.
+priv fn my_path() -> str needs { Mac, objc.AutoreleasePool } {
+    objc.with_autorelease_pool() {
+        let .Some(b) = Mac.bundle(Mac.bundle_class()) else { return "" }
+        defer objc.end_autoreleased(move b)
+        let .Some(p) = Mac.program(b) else { return "" }
+        defer objc.end_autoreleased(move p)
+        Mac.utf8(p) ?? ""
+    }
+}
+
+pub layer Desk.Live: Desk needs { Mac, objc.AutoreleasePool, std.sys.Process } {
+    fn fetch_icons(sites: Vec<str>) {
+        let me = my_path()
+        if me.is_empty() { return }
+        // The shell leaves at once and launchd adopts what it started: nothing to wait for here.
+        let cmd = std.sys.command("/bin/sh")
+        for a in ["-c", "\"$$0\" --icons \"$$@\" >/dev/null 2>&1 &", me] { std.sys.arg(mut cmd, a) }
+        for s in sites { std.sys.arg(mut cmd, s) }
+        let _ = try std.sys.Process.run_status(cmd)
+    }
+
     fn front() -> Source {
         objc.with_autorelease_pool() {
             let .Some(w) = Mac.workspace(Mac.workspace_class()) else { return Source {} }

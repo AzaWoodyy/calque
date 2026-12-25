@@ -47,6 +47,13 @@ priv fn send_images(s: State, mut pics: Pictures, mut w: ui.Window) -> bool need
             pics.all.insert(name.clone(), send_image(mut w, thumb_path(s.dir, name)))
             sent = true
         }
+        if s.lines[i] is .Clip(ix) && s.items[ix].kind == .Link {
+            let site = site_of(s.items[ix].text)
+            if site.is_empty() || pics.all.contains(icon_key(site)) { continue }
+            // Not there yet, or there is none: looked for again at the next turn.
+            let p = send_image(mut w, icon_path(s.dir, site))
+            if p.w > 0 { pics.all.insert(icon_key(site), p); sent = true }
+        }
     }
     let wanted = if s.current() is .Some(ix) && s.items[ix].kind == .Image { s.items[ix].image.clone() } else { "" }
     if pics.preview != wanted {

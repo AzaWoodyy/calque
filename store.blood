@@ -47,7 +47,7 @@ pub fn preview_path(dir: str, image: str) -> str { "$dir/images/$image.preview.p
 
 /// Makes the folders, closed to the other users of the Mac.
 pub fn make_dirs(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
-    for d in [dir.clone(), images_dir(dir)] {
+    for d in [dir.clone(), images_dir(dir), icons_dir(dir)] {
         if !std.sys.Fs.exists(d)? { std.sys.Fs.create_dir_mode(d, 0o700)? }
     }
 }
@@ -164,7 +164,11 @@ priv fn remove_image(dir: str, name: str) needs { std.sys.Fs } fails { std.sys.I
     }
 }
 
-/// Drops the clips older than a month, except the pinned ones, and the images nothing points to.
+@derive(sql.Row)
+priv struct Link { text: str }
+
+/// Drops the clips older than a month, except the pinned ones, and the images and logos nothing
+/// points to.
 /// Returns how many clips went.
 pub fn prune(dir: str, now: i64) -> i64 needs { sql.Db, std.sys.Fs } fails { sql.Error, std.sys.IoError } {
     let limit = now - KEEP_MS
@@ -174,6 +178,12 @@ pub fn prune(dir: str, now: i64) -> i64 needs { sql.Db, std.sys.Fs } fails { sql
     for f in std.sys.Fs.list(images_dir(dir))? {
         let name = f.name[0..f.name.find(".") ?? f.name.len()]
         if !kept.contains(name) { std.sys.Fs.remove("${images_dir(dir)}/${f.name}")? }
+    }
+    let link = Kind.Link.tag()
+    let sites = Set.new<str>()
+    for l in sql"SELECT text FROM clips WHERE kind = $link".query_as<Link>()? { sites.insert("${site_of(l.text)}.png") }
+    for f in std.sys.Fs.list(icons_dir(dir))? {
+        if !sites.contains(f.name) { std.sys.Fs.remove("${icons_dir(dir)}/${f.name}")? }
     }
     gone
 }

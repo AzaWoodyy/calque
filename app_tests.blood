@@ -329,3 +329,24 @@ test "the wheel does not reach the list behind the open menu" {
         }
     }
 }
+
+test "a copied link has its site's logo asked for, once" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, FakeMac, sql.sqlite.Memory } {
+        let s = fresh()?
+        copy(mut s, "https://a.fr/page")
+        assert Fake.sites() == ["a.fr"]
+        copy(mut s, "https://a.fr/other")
+        copy(mut s, "http://localhost:3000")
+        copy(mut s, "du texte")
+        open(mut s)
+        assert Fake.sites() == ["a.fr"]
+        // Without a logo it is asked again much later; with one, never.
+        std.sys.Clock.Test.advance(std.time.millis(ASK_AGAIN_MS))
+        copy(mut s, "https://b.fr")
+        assert Fake.sites() == ["a.fr", "b.fr", "a.fr"]
+        std.sys.Fs.write_atomic(icon_path(DIR, "a.fr"), png(16, 16, 9)?)?
+        std.sys.Clock.Test.advance(std.time.millis(ASK_AGAIN_MS))
+        copy(mut s, "https://b.fr/2")
+        assert Fake.sites() == ["a.fr", "b.fr", "a.fr", "b.fr"]
+    }
+}

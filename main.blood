@@ -1,13 +1,21 @@
-/// The app: opens the history, then runs until macOS stops it.
+/// The app: opens the history, then runs until macOS stops it. With `--icons HOST...` it only
+/// fetches the logos of these sites, away from the history.
 namespace calque
 
 pub fn main() -> u8 {
-    provide { ui.WindowHost, Mac, objc.Runtime, objc.DarwinAutoreleasePool, Board.Live, Desk.Live, std.sys.Host } {
+    provide { ui.WindowHost, Mac, objc.Runtime, objc.DarwinAutoreleasePool, std.sys.Host, Board.Live, Desk.Live } {
         let .Some(home) = std.sys.Env.var("HOME") else {
             std.sys.Stdio.eprintln("calque: HOME is not set")
             return 1
         }
         let dir = "$home/Library/Application Support/Calque"
+        if std.sys.Env.arg(0) == .Some("--icons") {
+            let sites: Vec<str> = []
+            let i: u64 = 1
+            while std.sys.Env.arg(i) is .Some(a) { sites.push(a); i += 1 }
+            provide { http.DnsLookup, http.ClientFetch(http.ClientFetchConfig.default()), Web.Live } { fetch_icons(dir, sites) }
+            return 0
+        }
         try {
             make_dirs(dir)?
             // One Calque at a time: a second one would keep each clip twice.
