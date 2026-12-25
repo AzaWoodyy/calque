@@ -406,7 +406,9 @@ priv fn notice(s: State, k: Ink, mut v: ui.View<Msg>) {
     if s.note.is_empty() && s.trusted { return }
     v.row("notice", ui.Box { w: .Hug, h: .Fixed(38.0), align: .Center, pad: ui.Insets.xy(PAD - 4.0, 0.0) }) { mut v =>
         if s.note.is_empty() {
-            button(mut v, "trust", "", "Autoriser le collage direct", "", .AskTrust, k, k.chosen)
+            v.text("why", "La touche Entrée copie sans coller.", ink(mut v, k.soft, font(12.5)))
+            v.rect("gap", ui.Box { w: .Fixed(10.0) })
+            button(mut v, "trust", "", "Autoriser Calque à coller…", "", .AskTrust, k, k.chosen)
         } else {
             v.text("note", cut(mut v, s.note, font(12.5), DETAIL_W - PAD * 2.0), ink(mut v, k.text, font(12.5)))
         }
