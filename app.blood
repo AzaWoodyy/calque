@@ -8,7 +8,7 @@ pub const LIST_H: f32 = PANEL_H - TOP_H - 12.0
 pub const HEAD_H: f32 = 32.0
 pub const CLIP_H: f32 = 36.0
 
-/// How long the app in front needs to take the keyboard back before we press ⌘V.
+/// The longest we wait for the panel to give the keyboard back before we press ⌘V.
 const PASTE_DELAY: i64 = 90
 /// An app may clear the pasteboard and fill it a moment later: how many ticks to wait for it.
 const EMPTY_TRIES: u8 = 3
@@ -69,6 +69,8 @@ pub struct State {
     pub asked: bool = false
     /// macOS shows its request to send keys at most once per run.
     pub asked_keys: bool = false
+    /// A clip waits for the panel to give the keyboard back before it is pasted.
+    pub pasting: bool = false
     /// The pasteboard count already dealt with.
     pub seen: i64 = 0
     pub empty_tries: u8 = 0
@@ -275,6 +277,7 @@ priv fn State.act(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { B
         .Toggle => {
             if s.visible { s.hide(); return }
             s.tick()?
+            s.pasting = false
             s.query = ""
             s.filter = .None
             s.note = ""
@@ -295,7 +298,7 @@ priv fn State.act(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { B
             if s.menu { s.menu = false } else if s.query.is_empty() { s.hide() } else { s.query = ""; s.arrange(); s.select_first() }
         }
         .Focus(on) => {
-            if s.focused && !on { s.hide() } else { s.focused = on }
+            if s.pasting && !on { cmds.send(.PressPaste) } else if s.focused && !on { s.hide() } else { s.focused = on }
         }
         .Refocus => cmds.focus(search_id())
         .Menu => {
@@ -329,13 +332,20 @@ priv fn State.act(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { B
             if !s.take(plain)? { return }
             s.hide()
             if s.trusted || Desk.trusted(false) {
+                // The panel tells when it has given the keyboard back; the delay is there in case it does not.
+                s.pasting = true
                 cmds.after(std.time.millis(PASTE_DELAY), .PressPaste)
             } else if !s.asked {
                 s.asked = true
                 let _ = Desk.trusted(true)
             }
         }
-        .PressPaste => { Desk.press_paste(!s.asked_keys); s.asked_keys = true }
+        .PressPaste => {
+            if !s.pasting { return }
+            s.pasting = false
+            Desk.press_paste(!s.asked_keys)
+            s.asked_keys = true
+        }
         .Copy => if s.take(false)? { s.hide() }
         .Pin => {
             cmds.focus(search_id())

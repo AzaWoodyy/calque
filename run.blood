@@ -129,7 +129,8 @@ pub fn run(dir: str, move plan: Plan) -> bool needs { ui.WindowHost, Board, Desk
             if s.opening { let _ = r.send(mut s, ui.app.MAIN, .Shown) { mut s, move m, mut cmds => s.update(move m, mut cmds) } }
             if sent { r.invalidate(ui.app.MAIN) }
         }
-        if !s.opening && !s.visible && !pics.all.is_empty() {
+        // A paste goes first: it waits for the next turn.
+        if !s.opening && !s.visible && !s.pasting && !pics.all.is_empty() {
             let _ = r.with_window(ui.app.MAIN) { mut w => drop_images(mut pics, mut w) }
         }
         if plan.show && s.visible {

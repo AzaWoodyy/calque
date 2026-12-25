@@ -95,9 +95,14 @@ test "pasting writes the clip, hides the panel, then presses ⌘V" {
         std.sys.Clock.Test.advance(std.time.millis(1))
         assert tell(mut s, .Paste { plain: false }) == 1
         assert !s.visible && Fake.on_board() == .Some(Paper { text: "un" }) && Fake.pastes() == 0
-        let _ = tell(mut s, .PressPaste)
+        // The keys leave as soon as the panel has given the keyboard back, and only once.
+        let _ = tell(mut s, .Focus(false))
         assert Fake.pastes() == 1 && Fake.asked_keys() == 1
+        let _ = tell(mut s, .PressPaste)
+        assert Fake.pastes() == 1
         // macOS shows its request to send keys once, not at each paste.
+        open(mut s)
+        let _ = tell(mut s, .Paste { plain: false })
         let _ = tell(mut s, .PressPaste)
         assert Fake.pastes() == 2 && Fake.asked_keys() == 1
         // Our own write is not a new copy, and the clip is now the latest.
