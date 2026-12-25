@@ -443,7 +443,8 @@ priv fn button(mut v: ui.View<Msg>, key: str, symbol: str, label: str, hint: str
     v.row(key, ui.Box { w: .Hug, h: .Fixed(28.0), gap: 6.0, align: .Center, style }) { mut v =>
         if !symbol.is_empty() { v.system_symbol("symbol", symbol, 16.0, 12.5, 1, .Color { color: k.text }) }
         if !label.is_empty() { v.text("label", label, ink(mut v, k.text, ui.Font.sized(12.5, MEDIUM))) }
-        if !hint.is_empty() { v.text("hint", hint, ink(mut v, k.soft, font(12.0))) }
+        // Geist has no ⌘, ⏎ or ⌫: the font of macOS draws them alike.
+        if !hint.is_empty() { v.text("hint", hint, ink(mut v, k.soft, ui.Font.sized(12.0, ui.FACE_REGULAR))) }
     }
     v.on_click(move msg)
 }
