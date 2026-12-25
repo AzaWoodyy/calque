@@ -1,0 +1,61 @@
+/// The date groups of the list and how a moment is written.
+namespace presse
+
+@derive(Copy, Eq, Show)
+pub enum Group { Pinned, Today, Yesterday, Week, Month, LastMonth }
+
+pub fn Group.title(g: Group) -> str {
+    match g {
+        .Pinned => "Épinglés"
+        .Today => "Aujourd’hui"
+        .Yesterday => "Hier"
+        .Week => "Cette semaine"
+        .Month => "Ce mois-ci"
+        .LastMonth => "Le mois dernier"
+    }
+}
+
+/// Clips older than this are dropped, unless they are pinned.
+pub const KEEP_SECS: i64 = 30 * 86_400
+
+/// Days since Monday.
+priv fn weekday(days: i64) -> i64 {
+    // 1 January 1970 was a Thursday.
+    let r = (days + 3) % 7
+    if r < 0 { r + 7 } else { r }
+}
+
+/// The group of a day, both counted in local days since 1970.
+pub fn group_of(day: i64, today: i64) -> Group {
+    if day >= today { return .Today }
+    if day == today - 1 { return .Yesterday }
+    if day >= today - weekday(today) { return .Week }
+    let d = std.time.civil_from_days(day)
+    let t = std.time.civil_from_days(today)
+    if d.year == t.year && d.month == t.month { .Month } else { .LastMonth }
+}
+
+const MONTHS: [str; 12] = [
+    "janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc.",
+]
+
+/// A local day and time of day, enough to group and to print.
+@derive(Copy, Eq, Show)
+pub struct Moment { pub day: i64, pub hour: u8, pub minute: u8 }
+
+pub fn moment(secs: i64) -> Moment needs { std.sys.Clock } {
+    let t = std.time.Timestamp { ns: secs * 1_000_000_000 }
+    let dt = std.time.local(t) ?? std.time.utc(t)
+    Moment { day: std.time.days_from_civil(dt.date), hour: dt.time.hour, minute: dt.time.minute }
+}
+
+priv fn two(n: u8) -> str { if n < 10 { "0$n" } else { "$n" } }
+
+/// "14:32" today, "hier 14:32", else "3 déc. 14:32".
+pub fn Moment.label(m: Moment, today: i64) -> str {
+    let clock = "${two(m.hour)}:${two(m.minute)}"
+    if m.day >= today { return clock }
+    if m.day == today - 1 { return "hier $clock" }
+    let d = std.time.civil_from_days(m.day)
+    "${d.day.to_u64()} ${MONTHS[d.month.to_u64() - 1]} $clock"
+}

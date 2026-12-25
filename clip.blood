@@ -1,0 +1,420 @@
+/// What a clip is: its kind, its fields, and the pure functions that recognise and label it.
+namespace presse
+
+@derive(Copy, Eq, Show)
+pub enum Kind { Text, Link, Image, Color, Code, Command, Markdown, File }
+
+pub const KINDS: [Kind; 8] = [.Text, .Link, .Image, .Color, .Code, .Command, .Markdown, .File]
+
+/// The stable name stored in the database.
+pub fn Kind.tag(k: Kind) -> str {
+    match k {
+        .Text => "text"
+        .Link => "link"
+        .Image => "image"
+        .Color => "color"
+        .Code => "code"
+        .Command => "command"
+        .Markdown => "markdown"
+        .File => "file"
+    }
+}
+
+pub fn Kind.from_tag(tag: str) -> Kind {
+    for k in KINDS { if k.tag() == tag { return k } }
+    .Text
+}
+
+/// The filter's name, in the plural.
+pub fn Kind.title(k: Kind) -> str {
+    match k {
+        .Text => "Textes"
+        .Link => "Liens"
+        .Image => "Images"
+        .Color => "Couleurs"
+        .Code => "Code"
+        .Command => "Commandes"
+        .Markdown => "Markdown"
+        .File => "Fichiers"
+    }
+}
+
+pub fn Kind.label(k: Kind) -> str {
+    match k {
+        .Text => "Texte"
+        .Link => "Lien"
+        .Image => "Image"
+        .Color => "Couleur"
+        .Code => "Code"
+        .Command => "Commande"
+        .Markdown => "Markdown"
+        .File => "Fichier"
+    }
+}
+
+/// The SF Symbol that stands for the kind.
+pub fn Kind.symbol(k: Kind) -> str {
+    match k {
+        .Text => "text.alignleft"
+        .Link => "link"
+        .Image => "photo"
+        .Color => "paintpalette"
+        .Code => "curlybraces"
+        .Command => "terminal"
+        .Markdown => "number"
+        .File => "doc"
+    }
+}
+
+/// The app a clip was copied from. `path` is its bundle, which also gives its icon.
+@derive(Eq, Show)
+pub struct Source {
+    pub name: str = ""
+    pub path: str = ""
+}
+
+/// One clip as the list shows it. `text` is cut to `HEAD_BYTES`; the store keeps the whole of it.
+/// For files it holds one path per line, for an image its size.
+pub struct Item {
+    pub id: i64
+    pub kind: Kind
+    pub text: str
+    pub bytes: i64
+    pub source: Source
+    /// The web page it was copied from, when the browser says so.
+    pub page: str = ""
+    /// The image's file name without its extension.
+    pub image: str = ""
+    pub w: i64 = 0
+    pub h: i64 = 0
+    /// Unix seconds of the last copy.
+    pub at: i64
+    pub copies: i64 = 1
+    pub pinned: bool = false
+    /// What a search reads, folded by `fold`.
+    pub haystack: str = ""
+}
+
+pub const HEAD_BYTES: u64 = 65_536
+
+/// The first `max` bytes of `s`, cut between two characters.
+pub fn head(s: str, max: u64) -> str {
+    if s.len() <= max { return s.clone() }
+    s[0..s.floor_char_boundary(max)]
+}
+
+// ---- Recognition ----
+
+/// Commands whose name alone says so.
+const SHELL: [str; 44] = [
+    "git", "npm", "npx", "pnpm", "yarn", "bun", "bunx", "docker", "kubectl", "brew", "curl", "wget",
+    "ssh", "scp", "cd", "ls", "mkdir", "rm", "cp", "mv", "grep", "rg", "sudo", "chmod", "chown",
+    "python", "python3", "pip", "pip3", "uv", "uvx", "cargo", "gh", "vercel", "terraform", "aws",
+    "gcloud", "psql", "sqlite3", "tar", "rsync", "systemctl", "launchctl", "ffmpeg",
+]
+
+/// Commands that are also ordinary words: they need a flag, a path or a pipe beside them.
+const SHELL_WORDS: [str; 14] = [
+    "make", "find", "go", "cat", "node", "source", "export", "echo", "open", "kill", "blood", "claude",
+    "touch", "head",
+]
+
+const CODE_STARTS: [str; 24] = [
+    "import ", "from ", "const ", "let ", "var ", "function ", "def ", "class ", "fn ", "pub ", "return ",
+    "if (", "for (", "while (", "#include", "package ", "using ", "struct ", "enum ", "interface ",
+    "export ", "async ", "@", "SELECT ",
+]
+
+priv fn one_of(xs: [str], s: str) -> bool {
+    for x in xs { if x == s { return true } }
+    false
+}
+
+priv fn has_space(s: str) -> bool {
+    s.contains(" ") || s.contains("\n") || s.contains("\t")
+}
+
+priv fn is_link(s: str) -> bool {
+    if has_space(s) { return false }
+    for p in ["https://", "http://", "www.", "mailto:", "ftp://"] {
+        if s.starts_with(p) { return s.len() > p.len() + 2 }
+    }
+    false
+}
+
+priv fn first_word(line: str) -> str {
+    let end = line.find(" ") ?? line.len()
+    line[0..end]
+}
+
+priv fn has_shell_sign(line: str) -> bool {
+    for sign in [" -", " | ", " && ", " > ", " ./", " /", " ~/", " $$", "=", "://"] {
+        if line.contains(sign) { return true }
+    }
+    false
+}
+
+priv fn is_command(s: str) -> bool {
+    let lines = s.lines()
+    if lines.len() > 12 { return false }
+    let line = lines[0].trim()
+    if line.starts_with("$$ ") || line.starts_with("#!/") { return true }
+    let word = first_word(line)
+    if one_of(SHELL, word) {
+        // "git est un outil." is a sentence, "git status" is not.
+        return !line.ends_with(".") && !line.ends_with("?") && !line.ends_with("!") && !line.ends_with(",")
+    }
+    if one_of(SHELL_WORDS, word) { return has_shell_sign(line) }
+    line.starts_with("./") && !line.contains("\n")
+}
+
+priv fn is_markdown(s: str) -> bool {
+    let lines = s.lines()
+    if lines.len() < 2 { return false }
+    let score: u64 = 0
+    let bullets: u64 = 0
+    for raw in lines {
+        let l = raw.trim()
+        if l.starts_with("# ") || l.starts_with("## ") || l.starts_with("### ") { score += 2 }
+        if l.starts_with("```") { score += 1 }
+        if l.starts_with("- ") || l.starts_with("* ") { bullets += 1 }
+        if l.starts_with("> ") || l.starts_with("|") { score += 1 }
+        if l.contains("**") || l.contains("](") { score += 1 }
+    }
+    if bullets >= 2 { score += 2 }
+    score >= 2
+}
+
+priv fn is_json(s: str) -> bool {
+    let wrapped = (s.starts_with("{") && s.ends_with("}")) || (s.starts_with("[") && s.ends_with("]"))
+    wrapped && s.contains("\"") && (try std.json.format_pretty(s)).is_ok()
+}
+
+priv fn is_code(s: str) -> bool {
+    if is_json(s) { return true }
+    if s.starts_with("<") && s.ends_with(">") && s.contains("</") { return true }
+    let lines = s.lines()
+    let score: u64 = 0
+    for raw in lines {
+        let l = raw.trim()
+        if l.ends_with(";") || l.ends_with("{") || l == "}" || l.ends_with("};") || l.ends_with("=> {") { score += 1 }
+        if l.contains(" => ") || l.contains("();") || l.contains(" == ") || l.contains(" === ") { score += 1 }
+        for start in CODE_STARTS { if l.starts_with(start) { score += 1; break } }
+        if l.starts_with("def ") && l.ends_with(":") { score += 1 }
+    }
+    score >= 2
+}
+
+/// The kind of a copied text.
+pub fn classify(text: str) -> Kind {
+    let s = head(text, HEAD_BYTES).trim()
+    if s.is_empty() { return .Text }
+    if parse_color(s) is .Some(_) { return .Color }
+    if is_link(s) { return .Link }
+    if is_command(s) { return .Command }
+    if is_markdown(s) { return .Markdown }
+    if is_code(s) { return .Code }
+    .Text
+}
+
+// ---- Colors ----
+
+@derive(Copy, Eq, Show)
+pub struct Rgb { pub r: u8, pub g: u8, pub b: u8 }
+
+priv fn hex_digit(c: u8) -> Option<u8> {
+    if c >= '0' && c <= '9' { return .Some(c - '0') }
+    if c >= 'a' && c <= 'f' { return .Some(c - 'a' + 10) }
+    if c >= 'A' && c <= 'F' { return .Some(c - 'A' + 10) }
+    .None
+}
+
+priv fn parse_hex(s: str) -> Option<Rgb> {
+    let n = s.len()
+    if n != 4 && n != 5 && n != 7 && n != 9 { return .None }
+    let d: Vec<u8> = []
+    for i in 1..n {
+        let .Some(v) = hex_digit(s.byte(i)) else { return .None }
+        d.push(v)
+    }
+    if n < 6 { return .Some(Rgb { r: d[0] * 17, g: d[1] * 17, b: d[2] * 17 }) }
+    .Some(Rgb { r: d[0] * 16 + d[1], g: d[2] * 16 + d[3], b: d[4] * 16 + d[5] })
+}
+
+/// The arguments of `name(a, b, c)` or `name(a b c / d)`, without their units.
+priv fn color_args(s: str, name: str) -> Option<Vec<f64>> {
+    let open = "$name("
+    let alpha = "${name}a("
+    let from = if s.starts_with(open) { open.len() } else if s.starts_with(alpha) { alpha.len() } else { return .None }
+    if !s.ends_with(")") || s.len() <= from { return .None }
+    let inner = s[from..s.len() - 1].clone().replace(",", " ").replace("/", " ").replace("%", "").replace("deg", "")
+    let out: Vec<f64> = []
+    for part in inner.split(" ") {
+        let p = part.trim()
+        if p.is_empty() { continue }
+        let .Ok(v) = try std.num.parse_f64(p) else { return .None }
+        out.push(v)
+    }
+    if out.len() == 3 || out.len() == 4 { .Some(move out) } else { .None }
+}
+
+priv fn to_byte(v: f64) -> u8 {
+    std.num.clamp<f64>(v + 0.5, 0.0, 255.0).to_u8()
+}
+
+/// One channel of an HSL color; `n` is 0 for red, 8 for green, 4 for blue.
+priv fn hsl_part(n: f64, deg: f64, a: f64, l: f64) -> u8 {
+    let k0 = n + deg / 30.0
+    let k = k0 - 12.0 * std.f64.floor(k0 / 12.0)
+    let m = std.num.max<f64>(-1.0, std.num.min<f64>(std.num.min<f64>(k - 3.0, 9.0 - k), 1.0))
+    to_byte((l - a * m) * 255.0)
+}
+
+priv fn from_hsl(h: f64, s: f64, l: f64) -> Rgb {
+    let a = s * std.num.min<f64>(l, 1.0 - l)
+    let deg = h - 360.0 * std.f64.floor(h / 360.0)
+    Rgb { r: hsl_part(0.0, deg, a, l), g: hsl_part(8.0, deg, a, l), b: hsl_part(4.0, deg, a, l) }
+}
+
+/// A CSS color: `#rgb`, `#rrggbb`, `#rrggbbaa`, `rgb(..)` or `hsl(..)`.
+pub fn parse_color(text: str) -> Option<Rgb> {
+    let s = text.trim()
+    if s.len() > 64 { return .None }
+    if s.starts_with("#") { return parse_hex(s) }
+    if color_args(s, "rgb") is .Some(c) { return .Some(Rgb { r: to_byte(c[0]), g: to_byte(c[1]), b: to_byte(c[2]) }) }
+    if color_args(s, "hsl") is .Some(c) { return .Some(from_hsl(c[0], c[1] / 100.0, c[2] / 100.0)) }
+    .None
+}
+
+priv fn push_hex(mut out: str, v: u8) {
+    let digits = "0123456789ABCDEF"
+    let hi = (v / 16).to_u64()
+    let lo = (v % 16).to_u64()
+    out.push(digits[hi..hi + 1])
+    out.push(digits[lo..lo + 1])
+}
+
+pub fn Rgb.hex(c: Rgb) -> str {
+    let out = "#"
+    push_hex(mut out, c.r)
+    push_hex(mut out, c.g)
+    push_hex(mut out, c.b)
+    out
+}
+
+pub fn Rgb.css(c: Rgb) -> str { "rgb(${c.r}, ${c.g}, ${c.b})" }
+
+pub fn Rgb.hsl(c: Rgb) -> str {
+    let r = c.r.to_f64() / 255.0
+    let g = c.g.to_f64() / 255.0
+    let b = c.b.to_f64() / 255.0
+    let hi = std.num.max<f64>(r, std.num.max<f64>(g, b))
+    let lo = std.num.min<f64>(r, std.num.min<f64>(g, b))
+    let l = (hi + lo) / 2.0
+    let d = hi - lo
+    if d == 0.0 { return "hsl(0, 0%, ${to_byte(l * 100.0)}%)" }
+    let s = if l > 0.5 { d / (2.0 - hi - lo) } else { d / (hi + lo) }
+    let sector = if hi == r { (g - b) / d + (if g < b { 6.0 } else { 0.0 }) } else if hi == g { (b - r) / d + 2.0 } else { (r - g) / d + 4.0 }
+    "hsl(${(sector * 60.0 + 0.5).to_u64() % 360}, ${to_byte(s * 100.0)}%, ${to_byte(l * 100.0)}%)"
+}
+
+// ---- Labels ----
+
+/// The last part of a path.
+pub fn file_name(path: str) -> str {
+    let parts = path.split("/")
+    let i = parts.len()
+    while i > 0 {
+        i -= 1
+        if !parts[i].is_empty() { return parts[i].clone() }
+    }
+    path.clone()
+}
+
+priv fn without_scheme(url: str) -> str {
+    let .Ok(at) = try url.find("://") else { return url.clone() }
+    url[at + 3..]
+}
+
+/// The host of a link, or the link itself.
+pub fn host(url: str) -> str {
+    let rest = without_scheme(url)
+    let end = rest.find("/") ?? rest.len()
+    let name = rest[0..end]
+    if name.starts_with("www.") { name[4..].clone() } else { name.clone() }
+}
+
+/// The clip on one line: runs of blanks become one space.
+pub fn one_line(s: str, max: u64) -> str {
+    let out = ""
+    let gap = false
+    for c in head(s, max * 4).chars() {
+        if c == ' ' || c == '\n' || c == '\t' || c == '\r' {
+            gap = !out.is_empty()
+            continue
+        }
+        if gap { out.push(" "); gap = false }
+        std.text.push_scalar(mut out, c)
+        if out.len() >= max { break }
+    }
+    out
+}
+
+pub fn Item.title(it: Item) -> str {
+    match it.kind {
+        .Image => "Image ${it.w} × ${it.h}"
+        .File => {
+            let paths = it.text.lines()
+            let first = file_name(paths[0])
+            if paths.len() > 1 { "$first et ${paths.len() - 1} de plus" } else { first }
+        }
+        .Link => {
+            one_line(without_scheme(it.text), 160)
+        }
+        _ => one_line(it.text, 160)
+    }
+}
+
+/// A size a person can read, with French units.
+pub fn size_label(n: i64) -> str {
+    if n < 1000 { return "$n octets" }
+    if n < 1_000_000 { return "${(n + 500) / 1000} Ko" }
+    let tenths = (n + 50_000) / 100_000
+    "${tenths / 10},${tenths % 10} Mo"
+}
+
+// ---- Search ----
+
+priv fn fold_char(c: u32) -> u32 {
+    if c >= 'A' && c <= 'Z' { return c + 32 }
+    if c < 192 { return c }
+    // Latin-1 capitals sit 32 below their small letters.
+    let low: u32 = if c <= 222 && c != 215 { c + 32 } else { c }
+    if low >= 224 && low <= 229 { return 'a' }
+    if low == 231 { return 'c' }
+    if low >= 232 && low <= 235 { return 'e' }
+    if low >= 236 && low <= 239 { return 'i' }
+    if low == 241 { return 'n' }
+    if low >= 242 && low <= 246 { return 'o' }
+    if low >= 249 && low <= 252 { return 'u' }
+    low
+}
+
+/// Lower case without French accents, so "epingle" finds "Épinglé".
+pub fn fold(s: str) -> str {
+    let out = ""
+    for c in s.chars() { std.text.push_scalar(mut out, fold_char(c)) }
+    out
+}
+
+pub fn haystack(kind: Kind, text: str, source: Source, page: str) -> str {
+    fold("$text\n${source.name}\n$page\n${kind.label()} ${kind.title()}")
+}
+
+/// Whether every word of `query`, already folded, is in the clip.
+pub fn Item.matches(it: Item, query: str) -> bool {
+    for word in query.split(" ") {
+        if !word.is_empty() && !it.haystack.contains(word) { return false }
+    }
+    true
+}

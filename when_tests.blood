@@ -1,0 +1,33 @@
+namespace presse
+
+priv fn day(year: i32, month: std.time.Month, d: std.time.Day) -> i64 {
+    std.time.days_from_civil(std.time.Date { year, month, day: d })
+}
+
+test "a clip falls in the closest group" {
+    // Friday 25 December 2026.
+    let today = day(2026, 12, 25)
+    assert group_of(today, today) == .Today
+    assert group_of(day(2026, 12, 24), today) == .Yesterday
+    assert group_of(day(2026, 12, 21), today) == .Week
+    assert group_of(day(2026, 12, 20), today) == .Month
+    assert group_of(day(2026, 12, 1), today) == .Month
+    assert group_of(day(2026, 11, 30), today) == .LastMonth
+}
+
+test "on a Monday the week before is not this week" {
+    let monday = day(2026, 12, 21)
+    assert group_of(day(2026, 12, 20), monday) == .Yesterday
+    assert group_of(day(2026, 12, 19), monday) == .Month
+}
+
+test "a clock set back never hides a clip" {
+    assert group_of(day(2026, 12, 26), day(2026, 12, 25)) == .Today
+}
+
+test "moments are written in French" {
+    let today = day(2026, 12, 25)
+    assert Moment { day: today, hour: 9, minute: 5 }.label(today) == "09:05"
+    assert Moment { day: today - 1, hour: 14, minute: 32 }.label(today) == "hier 14:32"
+    assert Moment { day: day(2026, 12, 3), hour: 14, minute: 32 }.label(today) == "3 déc. 14:32"
+}
