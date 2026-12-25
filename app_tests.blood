@@ -311,3 +311,21 @@ test "the menu of filters takes the keys and the typing" {
         }
     }
 }
+
+test "the wheel does not reach the list behind the open menu" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, FakeMac, sql.sqlite.Memory } {
+        let s = fresh()?
+        for i in 0..40 { copy(mut s, "clip numéro $i") }
+        open(mut s)
+        let pics = Pictures {}
+        for menu in [true, false] {
+            // A new window each time: a wheel gesture keeps its first target.
+            let w = ui.Scene.open<Msg>(1024, PANEL_W, PANEL_H)
+            let sh = ui.FakeShell {}
+            s.menu = menu
+            let _ = w.step_with(s, mut sh, ui.OutlineText {}, { s, mut v => draw(s, pics, mut v) })
+            w.input_with(mut s, .Wheel { x: 150.0, y: 250.0, dx: 0.0, dy: 120.0 }, { s, mut v => draw(s, pics, mut v) }, { mut s, move m, move cmds => s.update(move m, mut cmds); move cmds })
+            assert (s.list.offset() == 0) == menu
+        }
+    }
+}

@@ -133,6 +133,12 @@ priv fn filters(s: State, k: Ink, mut v: ui.View<Msg>) {
     v.stack("menu", ui.Box { h: .Fill }) { mut v =>
         v.rect("beside", ui.Box { h: .Fill })
         v.on_click(.Menu)
+        v.on_input() { move e =>
+            match e.kind {
+                .Wheel { .. } => .Take
+                _ => .Pass
+            }
+        }
         v.decorative()
         v.row("place", ui.Box { pad: ui.Insets { left: PANEL_W - EDGE - MENU_W, top: TOP_H - 8.0, right: EDGE, bottom: 0.0 } }) { mut v =>
             let sheet = v.style(ui.Style {
