@@ -28,6 +28,8 @@ pub enum Msg {
     Shown
     Hide
     Focus(bool)
+    /// A click beside the controls.
+    Refocus
     Search(str)
     Filter(Option<Kind>)
     /// Goes through the filters, forward or back.
@@ -259,19 +261,23 @@ priv fn State.act(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { B
         .Focus(on) => {
             if s.focused && !on { s.hide() } else { s.focused = on }
         }
+        .Refocus => cmds.focus(search_id())
         .Search(q) => {
             s.query = q
             s.arrange()
             s.select_first()
         }
         .Filter(k) => {
+            cmds.focus(search_id())
             s.filter = k
             s.arrange()
             s.select_first()
         }
         .Turn(by) => s.turn(by)
         .Move(by) => s.step(by)
+        // A click takes the focus: the field takes it back, since it holds the panel's keys.
         .Click(id) => {
+            cmds.focus(search_id())
             if s.selected == id { cmds.send(.Paste { plain: false }) } else { s.selected = id }
         }
         .Scroll(dy) => { let _ = s.list.scroll_by(dy) }
@@ -288,12 +294,14 @@ priv fn State.act(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { B
         .PressPaste => Desk.press_paste()
         .Copy => if s.take(false)? { s.hide() }
         .Pin => {
+            cmds.focus(search_id())
             let .Some(i) = s.current() else { return }
             set_pinned(s.items[i].id, !s.items[i].pinned)?
             s.reload()?
             s.reveal()
         }
         .Delete => {
+            cmds.focus(search_id())
             let .Some(i) = s.current() else { return }
             let id = s.items[i].id
             // The clip below takes the selection, or the one above at the end of the list.
@@ -312,7 +320,7 @@ priv fn State.act(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { B
             }
             if done { s.hide() }
         }
-        .AskTrust => { s.trusted = Desk.trusted(true) }
+        .AskTrust => { cmds.focus(search_id()); s.trusted = Desk.trusted(true) }
     }
 }
 

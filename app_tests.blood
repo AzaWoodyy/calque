@@ -250,3 +250,28 @@ test "the hotkey opens the hidden panel" {
         assert s.opening && chosen(s) == "un"
     }
 }
+
+test "the keys still work after a click anywhere in the panel" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, FakeMac, sql.sqlite.Memory } {
+        let s = fresh()?
+        for t in ["pomme", "poire", "cerise"] { copy(mut s, t) }
+        open(mut s)
+        let w = ui.Scene.open<Msg>(1024, PANEL_W, PANEL_H)
+        let sh = ui.FakeShell {}
+        let pics = Pictures {}
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, { s, mut v => draw(s, pics, mut v) })
+        // The second clip, the "Textes" filter, then the empty preview.
+        let spots: Vec<(f32, f32, str)> = [(150.0, 195.0, "poire"), (97.0, 72.0, "cerise"), (600.0, 250.0, "cerise")]
+        for (x, y, now_on) in spots {
+            let events: Vec<ui.Input> = [.Focus { id: search_id() }, .Down { x, y }, .Up { x, y }]
+            for e in events {
+                w.input_with(mut s, e, { s, mut v => draw(s, pics, mut v) }, { mut s, move m, move cmds => s.update(move m, mut cmds); move cmds })
+                let _ = w.step_with(s, mut sh, ui.OutlineText {}, { s, mut v => draw(s, pics, mut v) })
+            }
+            assert chosen(s) == now_on
+            w.input_with(mut s, .Key { key: .Down }, { s, mut v => draw(s, pics, mut v) }, { mut s, move m, move cmds => s.update(move m, mut cmds); move cmds })
+            assert chosen(s) != now_on
+            w.input_with(mut s, .Key { key: .Up }, { s, mut v => draw(s, pics, mut v) }, { mut s, move m, move cmds => s.update(move m, mut cmds); move cmds })
+        }
+    }
+}

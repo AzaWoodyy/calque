@@ -258,6 +258,7 @@ pub layer Board.Live: Board needs { Mac, objc.AutoreleasePool } {
             let .Some(p) = Mac.general(Mac.board_class()) else { return .Empty }
             defer objc.end_autoreleased(move p)
             if is_secret(p) { return .Secret }
+            let before = Mac.change_count(p)
             let paper = Paper {
                 text: string_piece(p, c"public.utf8-plain-text")
                 files: read_files(p)
@@ -265,7 +266,8 @@ pub layer Board.Live: Board needs { Mac, objc.AutoreleasePool } {
                 remote: has_type(p, c"com.apple.is-remote-clipboard")
             }
             // Spreadsheets put a picture of the cells beside the text: the text is what was copied.
-            if paper.text.is_empty() || paper.files.len() == 1 {
+            // The Finder adds the icon of the file it copies: that is not a picture either.
+            if (paper.text.is_empty() || paper.files.len() == 1) && !has_type(p, c"com.apple.icns") {
                 paper.png = piece(p, c"public.png")
                 if paper.png.is_empty() { paper.png = tiff_as_png(p) }
             }
@@ -273,6 +275,8 @@ pub layer Board.Live: Board needs { Mac, objc.AutoreleasePool } {
                 paper.html = piece(p, c"public.html")
                 paper.rtf = piece(p, c"public.rtf")
             }
+            // Another app wrote in the meantime, perhaps a password: look again at the next tick.
+            if Mac.change_count(p) != before || is_secret(p) { return .Empty }
             if paper.is_empty() { .Empty } else { .Clip(move paper) }
         }
     }

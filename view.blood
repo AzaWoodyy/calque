@@ -96,6 +96,7 @@ pub fn draw(s: State, pics: Pictures, mut v: ui.View<Msg>) {
             foot(s, k, mut v)
         }
     }
+    v.on_click(.Refocus)
 }
 
 priv fn top(s: State, k: Ink, mut v: ui.View<Msg>) {
