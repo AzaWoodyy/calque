@@ -137,8 +137,10 @@ priv fn install(home: str, uid: str) needs { std.sys.Fs, std.sys.Process, std.sy
     sh("cp", ["-R", APP, INSTALLED])?
     // macOS ties the permission to press keys in other apps to the exact build. The old entry would stay ticked in
     // the settings and do nothing, and keep macOS from asking again.
-    try { for service in ["Accessibility", "PostEvent"] { sh("tccutil", ["reset", service.clone(), ID])? } } catch {
-        _ => std.sys.Stdio.eprintln("could not clear the Accessibility permission: if pasting does nothing, remove Calque from the list by hand")
+    for service in ["Accessibility", "PostEvent"] {
+        try { sh("tccutil", ["reset", service.clone(), ID])? } catch {
+            _ => std.sys.Stdio.eprintln("could not clear the $service permission: if pasting does nothing, remove Calque from the Accessibility list by hand")
+        }
     }
     std.sys.Fs.make_dir_all("$home/Library/LaunchAgents")?
     std.sys.Fs.write(agent, std.bytes.of_str(AGENT))?

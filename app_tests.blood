@@ -129,8 +129,8 @@ test "asking for the permission leaves the screen to the request of macOS" {
         assert !s.visible && Fake.asked() == 1
         // Allowed since: nothing to show, the panel stays.
         Fake.set_trusted(true)
-        s.trusted = false
         open(mut s)
+        s.trusted = false
         let _ = tell(mut s, .AskTrust)
         assert s.visible && s.trusted
     }
