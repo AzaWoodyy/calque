@@ -124,6 +124,24 @@ test "without the permission the clip is copied, and macOS asks once" {
     }
 }
 
+test "a paste is dropped when the panel is opened again first, or without the permission" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, FakeMac, sql.sqlite.Memory } {
+        let s = fresh()?
+        copy(mut s, "un")
+        open(mut s)
+        let _ = tell(mut s, .Paste { plain: false })
+        open(mut s)
+        let _ = tell(mut s, .PressPaste)
+        assert s.visible && Fake.pastes() == 0
+        let _ = tell(mut s, .Hide)
+        Fake.set_trusted(false)
+        open(mut s)
+        let _ = tell(mut s, .Paste { plain: false })
+        let _ = tell(mut s, .Focus(false))
+        assert !s.visible && Fake.pastes() == 0
+    }
+}
+
 test "asking for the permission leaves the screen to the request of macOS" {
     provide { std.sys.MemFs, std.sys.Clock.Test, FakeMac, sql.sqlite.Memory } {
         let s = fresh()?
