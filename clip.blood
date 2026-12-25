@@ -100,7 +100,7 @@ pub const HEAD_BYTES: u64 = 65_536
 /// The first `max` bytes of `s`, cut between two characters.
 pub fn head(s: str, max: u64) -> str {
     if s.len() <= max { return s.clone() }
-    s[0..s.floor_char_boundary(max)]
+    s[0..s.floor_char_boundary(max)].clone()
 }
 
 // ---- Recognition ----

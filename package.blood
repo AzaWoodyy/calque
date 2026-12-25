@@ -12,18 +12,59 @@ Package {
         Dep { name: "image", source: .Blood }
         Dep { name: "sql", source: .Blood, caps: [.Clock] }
         Dep { name: "sql.sqlite", source: .Blood, caps: [.Clock, .Fs, .Stdio] }
-        Dep { name: "time", source: .Blood, caps: [.Fs] }
     ]
     grants: [
         Grant { via: ["sql.sqlite", "bsqlite"], caps: [.Clock, .Fs, .Stdio] }
     ]
     ffi: Ffi {
         symbols: [
-            "NSPasteboard", "generalPasteboard", "changeCount",
-            "NSString", "stringWithUTF8String:", "UTF8String",
+            "NSPasteboard",
+            "generalPasteboard",
+            "changeCount",
+            "types",
+            "dataForType:",
+            "pasteboardItems",
+            "clearContents",
+            "setData:forType:",
+            "writeObjects:",
+            "NSString",
+            "stringWithUTF8String:",
+            "UTF8String",
+            "NSData",
+            "dataWithBytes:length:",
+            "length",
+            "getBytes:length:",
+            "NSMutableArray",
+            "array",
+            "addObject:",
+            "count",
+            "containsObject:",
+            "objectAtIndex:",
             "stringForType:",
-            "NSWorkspace", "sharedWorkspace", "frontmostApplication", "localizedName",
-            "AXIsProcessTrusted",
+            "NSURL",
+            "URLWithString:",
+            "fileURLWithPath:",
+            "path",
+            "NSBitmapImageRep",
+            "imageRepWithData:",
+            "representationUsingType:properties:",
+            "NSDictionary",
+            "dictionary",
+            "dictionaryWithObject:forKey:",
+            "NSNumber",
+            "numberWithBool:",
+            "NSWorkspace",
+            "sharedWorkspace",
+            "frontmostApplication",
+            "localizedName",
+            "bundleURL",
+            "openURL:",
+            "selectFile:inFileViewerRootedAtPath:",
+            "AXIsProcessTrustedWithOptions",
+            "CGEventCreateKeyboardEvent",
+            "CGEventSetFlags",
+            "CGEventPost",
+            "CFRelease",
         ]
         macos: Link { frameworks: ["AppKit", "ApplicationServices"] }
     }

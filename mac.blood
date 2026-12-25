@@ -1,0 +1,365 @@
+/// The parts of macOS that Presse talks to: the pasteboard (`Board`) and the desktop (`Desk`).
+/// Everything else in the app sees only these two services, so a test can stand in for the Mac.
+namespace presse
+
+/// A clip as it goes in or out of the pasteboard.
+@derive(Eq, Show)
+pub struct Paper {
+    pub text: str = ""
+    pub html: Vec<u8> = []
+    pub rtf: Vec<u8> = []
+    pub png: Vec<u8> = []
+    pub files: Vec<str> = []
+    /// The web page the clip was copied from, when the browser says so.
+    pub page: str = ""
+    /// Copied on another device and brought here by Universal Clipboard.
+    pub remote: bool = false
+}
+
+pub enum Reading {
+    /// Marked secret by a password manager, or passing: never to be kept.
+    Secret
+    /// Nothing we can keep. An app that has just cleared the pasteboard may still be filling it.
+    Empty
+    Clip(Paper)
+}
+
+pub fn Paper.is_empty(p: Paper) -> bool {
+    p.text.is_empty() && p.png.is_empty() && p.files.is_empty()
+}
+
+/// Larger pieces are left out, so that a huge copy cannot fill the memory or the disk.
+pub const MAX_PIECE: u64 = 40_000_000
+
+pub service Board {
+    /// Goes up each time any app copies something.
+    fn count() -> i64
+    fn read() -> Reading
+    /// Replaces the pasteboard and returns its new count.
+    fn write(p: Paper) -> i64
+}
+
+pub service Desk {
+    /// The app in front, which is where a new clip comes from.
+    fn front() -> Source
+    /// Whether macOS lets us press keys in other apps. With `ask`, it shows its own request.
+    fn trusted(ask: bool) -> bool
+    /// Presses ⌘V in the app in front.
+    fn press_paste()
+    fn open_link(url: str) -> bool
+    /// Shows a file in the Finder.
+    fn reveal(path: str) -> bool
+}
+
+// ---- Bindings ----
+
+@derive(Copy) pub struct Pasteboard {}
+@derive(Copy) pub struct NsArray {}
+@derive(Copy) pub struct NsItem {}
+@derive(Copy) pub struct NsDict {}
+@derive(Copy) pub struct NsNumber {}
+@derive(Copy) pub struct NsRep {}
+@derive(Copy) pub struct Workspace {}
+@derive(Copy) pub struct RunningApp {}
+@derive(Copy) @repr(transparent) pub struct CgEvent { priv raw: u64 }
+@derive(Copy) @repr(transparent) pub struct CgSource { priv raw: u64 }
+
+extern service Mac {
+    @objc_class("NSPasteboard") fn board_class() -> objc.ObjcClass
+    @objc("generalPasteboard") fn general(c: objc.ObjcClass) -> Option<objc.Id<Pasteboard>>
+    @objc("changeCount") fn change_count(p: objc.Id<Pasteboard>) -> i64
+    @objc("types") fn types(p: objc.Id<Pasteboard>) -> Option<objc.Id<NsArray>>
+    @objc("dataForType:") fn data_for(p: objc.Id<Pasteboard>, t: objc.Id<objc.NsString>) -> Option<objc.Id<objc.NsData>>
+    @objc("pasteboardItems") fn items(p: objc.Id<Pasteboard>) -> Option<objc.Id<NsArray>>
+    @objc("clearContents") fn clear(p: objc.Id<Pasteboard>) -> i64
+    @objc("setData:forType:") fn set_data(p: objc.Id<Pasteboard>, d: objc.Id<objc.NsData>, t: objc.Id<objc.NsString>) -> bool
+    @objc("writeObjects:") fn write_objects(p: objc.Id<Pasteboard>, a: objc.Id<NsArray>) -> bool
+
+    @objc_class("NSString") fn string_class() -> objc.ObjcClass
+    @objc("stringWithUTF8String:") fn string(c: objc.ObjcClass, s: std.ffi.CStr) -> Option<objc.Id<objc.NsString>>
+    @objc("UTF8String") fn utf8(s: objc.Id<objc.NsString>) -> Option<str>
+
+    @objc_class("NSData") fn data_class() -> objc.ObjcClass
+    @objc("dataWithBytes:length:") fn data(c: objc.ObjcClass, @ptr b: [u8], n: u64) -> Option<objc.Id<objc.NsData>>
+    @objc("length") fn data_len(d: objc.Id<objc.NsData>) -> u64
+    @objc("getBytes:length:") fn data_copy(d: objc.Id<objc.NsData>, @ptr mut out: [u8], n: u64)
+
+    @objc_class("NSMutableArray") fn array_class() -> objc.ObjcClass
+    @objc("array") fn array(c: objc.ObjcClass) -> Option<objc.Id<NsArray>>
+    @objc("addObject:") fn array_add(a: objc.Id<NsArray>, u: objc.Id<objc.NsUrl>)
+    @objc("count") fn array_len(a: objc.Id<NsArray>) -> u64
+    @objc("containsObject:") fn array_has(a: objc.Id<NsArray>, s: objc.Id<objc.NsString>) -> bool
+    @objc("objectAtIndex:") fn item_at(a: objc.Id<NsArray>, i: u64) -> Option<objc.Id<NsItem>>
+    @objc("stringForType:") fn item_string(i: objc.Id<NsItem>, t: objc.Id<objc.NsString>) -> Option<objc.Id<objc.NsString>>
+
+    @objc_class("NSURL") fn url_class() -> objc.ObjcClass
+    @objc("URLWithString:") fn url(c: objc.ObjcClass, s: objc.Id<objc.NsString>) -> Option<objc.Id<objc.NsUrl>>
+    @objc("fileURLWithPath:") fn file_url(c: objc.ObjcClass, s: objc.Id<objc.NsString>) -> Option<objc.Id<objc.NsUrl>>
+    @objc("path") fn url_path(u: objc.Id<objc.NsUrl>) -> Option<objc.Id<objc.NsString>>
+
+    @objc_class("NSBitmapImageRep") fn rep_class() -> objc.ObjcClass
+    @objc("imageRepWithData:") fn rep(c: objc.ObjcClass, d: objc.Id<objc.NsData>) -> Option<objc.Id<NsRep>>
+    @objc("representationUsingType:properties:") fn rep_data(r: objc.Id<NsRep>, kind: u64, props: objc.Id<NsDict>) -> Option<objc.Id<objc.NsData>>
+    @objc_class("NSDictionary") fn dict_class() -> objc.ObjcClass
+    @objc("dictionary") fn dict(c: objc.ObjcClass) -> Option<objc.Id<NsDict>>
+    @objc("dictionaryWithObject:forKey:") fn dict_of(c: objc.ObjcClass, v: objc.Id<NsNumber>, k: objc.Id<objc.NsString>) -> Option<objc.Id<NsDict>>
+    @objc_class("NSNumber") fn number_class() -> objc.ObjcClass
+    @objc("numberWithBool:") fn number(c: objc.ObjcClass, b: bool) -> Option<objc.Id<NsNumber>>
+
+    @objc_class("NSWorkspace") fn workspace_class() -> objc.ObjcClass
+    @objc("sharedWorkspace") fn workspace(c: objc.ObjcClass) -> Option<objc.Id<Workspace>>
+    @objc("frontmostApplication") fn front_app(w: objc.Id<Workspace>) -> Option<objc.Id<RunningApp>>
+    @objc("localizedName") fn app_name(a: objc.Id<RunningApp>) -> Option<objc.Id<objc.NsString>>
+    @objc("bundleURL") fn app_url(a: objc.Id<RunningApp>) -> Option<objc.Id<objc.NsUrl>>
+    @objc("openURL:") fn open_url(w: objc.Id<Workspace>, u: objc.Id<objc.NsUrl>) -> bool
+    @objc("selectFile:inFileViewerRootedAtPath:") fn select_file(w: objc.Id<Workspace>, f: objc.Id<objc.NsString>, root: objc.Id<objc.NsString>) -> bool
+
+    fn trusted_with(options: objc.Id<NsDict>) -> bool = "AXIsProcessTrustedWithOptions"
+    fn key_event(source: Option<CgSource>, key: u16, down: bool) -> Option<CgEvent> = "CGEventCreateKeyboardEvent"
+    fn set_flags(e: CgEvent, flags: u64) = "CGEventSetFlags"
+    fn post(tap: u32, e: CgEvent) = "CGEventPost"
+    fn release_event(e: CgEvent) = "CFRelease"
+}
+
+bundle Cocoa = { Mac, objc.Runtime, objc.DarwinAutoreleasePool }
+
+// ---- Pasteboard ----
+
+const NSBITMAP_PNG: u64 = 4
+
+/// Marks set by password managers and by apps that use the pasteboard for a moment only.
+/// See nspasteboard.org.
+priv fn is_secret(p: objc.Id<Pasteboard>) -> bool needs { Mac, objc.AutoreleasePool } {
+    has_type(p, c"org.nspasteboard.ConcealedType")
+        || has_type(p, c"org.nspasteboard.TransientType")
+        || has_type(p, c"org.nspasteboard.AutoGeneratedType")
+        || has_type(p, c"com.agilebits.onepassword")
+}
+
+priv fn has_type(p: objc.Id<Pasteboard>, kind: std.ffi.CStr) -> bool needs { Mac, objc.AutoreleasePool } {
+    let .Some(name) = Mac.string(Mac.string_class(), kind) else { return false }
+    defer objc.end_autoreleased(move name)
+    let .Some(all) = Mac.types(p) else { return false }
+    defer objc.end_autoreleased(move all)
+    Mac.array_has(all, name)
+}
+
+priv fn bytes_of(d: objc.Id<objc.NsData>) -> Vec<u8> needs { Mac } {
+    let n = Mac.data_len(d)
+    if n == 0 || n > MAX_PIECE { return [] }
+    let out = Vec.filled<u8>(n, 0)
+    Mac.data_copy(d, mut out, n)
+    out
+}
+
+priv fn piece(p: objc.Id<Pasteboard>, kind: std.ffi.CStr) -> Vec<u8> needs { Mac, objc.AutoreleasePool } {
+    let .Some(name) = Mac.string(Mac.string_class(), kind) else { return [] }
+    defer objc.end_autoreleased(move name)
+    let .Some(d) = Mac.data_for(p, name) else { return [] }
+    defer objc.end_autoreleased(move d)
+    bytes_of(d)
+}
+
+priv fn string_piece(p: objc.Id<Pasteboard>, kind: std.ffi.CStr) -> str needs { Mac, objc.AutoreleasePool } {
+    std.text.from_utf8(piece(p, kind)) ?? ""
+}
+
+priv fn path_of(u: objc.Id<objc.NsUrl>) -> str needs { Mac, objc.AutoreleasePool } {
+    let .Some(s) = Mac.url_path(u) else { return "" }
+    defer objc.end_autoreleased(move s)
+    Mac.utf8(s) ?? ""
+}
+
+priv fn read_files(p: objc.Id<Pasteboard>) -> Vec<str> needs { Mac, objc.AutoreleasePool } {
+    let out: Vec<str> = []
+    let .Some(kind) = Mac.string(Mac.string_class(), c"public.file-url") else { return out }
+    defer objc.end_autoreleased(move kind)
+    let .Some(all) = Mac.items(p) else { return out }
+    defer objc.end_autoreleased(move all)
+    for i in 0..Mac.array_len(all) {
+        let .Some(item) = Mac.item_at(all, i) else { continue }
+        defer objc.end_autoreleased(move item)
+        let .Some(s) = Mac.item_string(item, kind) else { continue }
+        defer objc.end_autoreleased(move s)
+        let .Some(u) = Mac.url(Mac.url_class(), s) else { continue }
+        defer objc.end_autoreleased(move u)
+        let path = path_of(u)
+        if !path.is_empty() { out.push(path) }
+    }
+    out
+}
+
+/// The TIFF image on the pasteboard, turned into a PNG.
+priv fn tiff_as_png(p: objc.Id<Pasteboard>) -> Vec<u8> needs { Mac, objc.AutoreleasePool } {
+    let .Some(kind) = Mac.string(Mac.string_class(), c"public.tiff") else { return [] }
+    defer objc.end_autoreleased(move kind)
+    let .Some(tiff) = Mac.data_for(p, kind) else { return [] }
+    defer objc.end_autoreleased(move tiff)
+    let .Some(rep) = Mac.rep(Mac.rep_class(), tiff) else { return [] }
+    defer objc.end_autoreleased(move rep)
+    let .Some(props) = Mac.dict(Mac.dict_class()) else { return [] }
+    defer objc.end_autoreleased(move props)
+    let .Some(png) = Mac.rep_data(rep, NSBITMAP_PNG, props) else { return [] }
+    defer objc.end_autoreleased(move png)
+    bytes_of(png)
+}
+
+priv fn put(p: objc.Id<Pasteboard>, kind: std.ffi.CStr, bytes: [u8]) needs { Mac, objc.AutoreleasePool } {
+    if bytes.is_empty() { return }
+    let .Some(name) = Mac.string(Mac.string_class(), kind) else { return }
+    defer objc.end_autoreleased(move name)
+    let .Some(d) = Mac.data(Mac.data_class(), bytes, bytes.len()) else { return }
+    defer objc.end_autoreleased(move d)
+    let _ = Mac.set_data(p, d, name)
+}
+
+/// Runs `f` with `s` as an `NSString`; false when it cannot be one.
+priv fn with_string(s: str, f: |objc.Id<objc.NsString>| -> bool) -> bool needs { Mac, objc.AutoreleasePool } {
+    provide { std.mem.Arena } {
+        let .Ok(c) = try std.ffi.CStr.from_str(s) else { return false }
+        let .Some(ns) = Mac.string(Mac.string_class(), c) else { return false }
+        defer objc.end_autoreleased(move ns)
+        f(ns)
+    }
+}
+
+priv fn put_files(p: objc.Id<Pasteboard>, files: [str]) needs { Mac, objc.AutoreleasePool } {
+    let .Some(all) = Mac.array(Mac.array_class()) else { return }
+    defer objc.end_autoreleased(move all)
+    for f in files {
+        let _ = with_string(f) { ns =>
+            let .Some(u) = Mac.file_url(Mac.url_class(), ns) else { return false }
+            defer objc.end_autoreleased(move u)
+            Mac.array_add(all, u)
+            true
+        }
+    }
+    let _ = Mac.write_objects(p, all)
+}
+
+pub layer Board.Live: Board needs { Mac, objc.AutoreleasePool } {
+    fn count() -> i64 {
+        objc.with_autorelease_pool() {
+            let .Some(p) = Mac.general(Mac.board_class()) else { return 0 }
+            defer objc.end_autoreleased(move p)
+            Mac.change_count(p)
+        }
+    }
+
+    fn read() -> Reading {
+        objc.with_autorelease_pool() {
+            let .Some(p) = Mac.general(Mac.board_class()) else { return .Empty }
+            defer objc.end_autoreleased(move p)
+            if is_secret(p) { return .Secret }
+            let paper = Paper {
+                text: string_piece(p, c"public.utf8-plain-text")
+                files: read_files(p)
+                page: string_piece(p, c"org.chromium.source-url")
+                remote: has_type(p, c"com.apple.is-remote-clipboard")
+            }
+            // Spreadsheets put a picture of the cells beside the text: the text is what was copied.
+            if paper.text.is_empty() || paper.files.len() == 1 {
+                paper.png = piece(p, c"public.png")
+                if paper.png.is_empty() { paper.png = tiff_as_png(p) }
+            }
+            if !paper.text.is_empty() && paper.files.is_empty() {
+                paper.html = piece(p, c"public.html")
+                paper.rtf = piece(p, c"public.rtf")
+            }
+            if paper.is_empty() { .Empty } else { .Clip(move paper) }
+        }
+    }
+
+    fn write(paper: Paper) -> i64 {
+        objc.with_autorelease_pool() {
+            let .Some(p) = Mac.general(Mac.board_class()) else { return 0 }
+            defer objc.end_autoreleased(move p)
+            let _ = Mac.clear(p)
+            if !paper.files.is_empty() {
+                put_files(p, paper.files)
+            } else if !paper.png.is_empty() {
+                put(p, c"public.png", paper.png)
+            } else {
+                put(p, c"public.utf8-plain-text", std.bytes.of_str(paper.text))
+                put(p, c"public.html", paper.html)
+                put(p, c"public.rtf", paper.rtf)
+            }
+            Mac.change_count(p)
+        }
+    }
+}
+
+// ---- Desktop ----
+
+/// The V key, which sits in the same place on QWERTY and AZERTY keyboards.
+const KEY_V: u16 = 9
+const FLAG_COMMAND: u64 = 0x100000
+/// Where the event enters the system: as if from the keyboard.
+const TAP_HID: u32 = 0
+
+priv fn press(key: u16, down: bool, flags: u64) needs { Mac } {
+    let .Some(e) = Mac.key_event(.None, key, down) else { return }
+    Mac.set_flags(e, flags)
+    Mac.post(TAP_HID, e)
+    Mac.release_event(e)
+}
+
+pub layer Desk.Live: Desk needs { Mac, objc.AutoreleasePool } {
+    fn front() -> Source {
+        objc.with_autorelease_pool() {
+            let .Some(w) = Mac.workspace(Mac.workspace_class()) else { return Source {} }
+            defer objc.end_autoreleased(move w)
+            let .Some(a) = Mac.front_app(w) else { return Source {} }
+            defer objc.end_autoreleased(move a)
+            let source = Source {}
+            if Mac.app_name(a) is .Some(n) {
+                source.name = Mac.utf8(n) ?? ""
+                objc.end_autoreleased(move n)
+            }
+            if Mac.app_url(a) is .Some(u) {
+                source.path = path_of(u)
+                objc.end_autoreleased(move u)
+            }
+            source
+        }
+    }
+
+    fn trusted(ask: bool) -> bool {
+        objc.with_autorelease_pool() {
+            let .Some(yes) = Mac.number(Mac.number_class(), ask) else { return false }
+            defer objc.end_autoreleased(move yes)
+            let .Some(key) = Mac.string(Mac.string_class(), c"AXTrustedCheckOptionPrompt") else { return false }
+            defer objc.end_autoreleased(move key)
+            let .Some(options) = Mac.dict_of(Mac.dict_class(), yes, key) else { return false }
+            defer objc.end_autoreleased(move options)
+            Mac.trusted_with(options)
+        }
+    }
+
+    fn press_paste() {
+        press(KEY_V, true, FLAG_COMMAND)
+        press(KEY_V, false, FLAG_COMMAND)
+    }
+
+    fn open_link(url: str) -> bool {
+        objc.with_autorelease_pool() {
+            let .Some(w) = Mac.workspace(Mac.workspace_class()) else { return false }
+            defer objc.end_autoreleased(move w)
+            with_string(url) { ns =>
+                let .Some(u) = Mac.url(Mac.url_class(), ns) else { return false }
+                defer objc.end_autoreleased(move u)
+                Mac.open_url(w, u)
+            }
+        }
+    }
+
+    fn reveal(path: str) -> bool {
+        objc.with_autorelease_pool() {
+            let .Some(w) = Mac.workspace(Mac.workspace_class()) else { return false }
+            defer objc.end_autoreleased(move w)
+            let .Some(root) = Mac.string(Mac.string_class(), c"") else { return false }
+            defer objc.end_autoreleased(move root)
+            with_string(path) { ns => Mac.select_file(w, ns, root) }
+        }
+    }
+}
