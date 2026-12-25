@@ -379,8 +379,12 @@ pub fn Item.title(it: Item) -> str {
         }
         .Markdown => {
             // Its first line, without the marks.
-            for l in it.text.lines() {
-                let words = l.replace("#", "").replace("*", "").replace("`", "").trim()
+            for l in head(it.text, 640).lines() {
+                let words = l.replace("**", "").replace("`", "").trim()
+                for mark in ["######", "#####", "####", "###", "##", "#", "- [ ]", "- [x]", "-", "*", ">", "---"] {
+                    if words == mark { words = ""; break }
+                    if words.starts_with("$mark ") { words = words[mark.len()..].clone().trim(); break }
+                }
                 if !words.is_empty() { return one_line(words, 160) }
             }
             one_line(it.text, 160)

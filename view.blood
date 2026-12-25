@@ -129,14 +129,14 @@ priv fn filter_name(f: Option<Kind>) -> str { if f is .Some(k) { k.title() } els
 
 /// The menu of filters, under its button. A click beside it closes it.
 priv fn filters(s: State, k: Ink, mut v: ui.View<Msg>) {
-    let over = v.style(ui.Style { overlay: true, blocks_input: true })
-    v.stack("menu", ui.Box { h: .Fill, style: over }) { mut v =>
+    // Only the sheet is an overlay: a full one would take the keys from the search field.
+    v.stack("menu", ui.Box { h: .Fill }) { mut v =>
         v.rect("beside", ui.Box { h: .Fill })
         v.on_click(.Menu)
         v.decorative()
         v.row("place", ui.Box { pad: ui.Insets { left: PANEL_W - EDGE - MENU_W, top: TOP_H - 8.0, right: EDGE, bottom: 0.0 } }) { mut v =>
             let sheet = v.style(ui.Style {
-                overlay: true, blocks_input: true, bg: .Some(k.menu), radius: 12.0, corners: .Squircle, pad: ui.Insets.all(5.0)
+                overlay: true, bg: .Some(k.menu), radius: 12.0, corners: .Squircle, pad: ui.Insets.all(5.0)
                 border_w: 1.0, border: .Some(k.line), shadow_blur: 24.0, shadow_dy: 10.0, shadow_alpha: 0.30
             })
             v.col("sheet", ui.Box { w: .Fixed(MENU_W), h: .Hug, style: sheet }) { mut v =>
