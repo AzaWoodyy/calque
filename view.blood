@@ -273,7 +273,7 @@ priv fn content(it: Item, pics: Pictures, k: Ink, mut v: ui.View<Msg>) {
         .Link => {
             v.text("host", host(link_of(it.text)), ink(mut v, k.text, ui.Font.sized(20.0, ui.FACE_SEMIBOLD)))
             v.text_box("url", it.text.trim(), .Fill, .Hug, ink(mut v, k.accent, font(13.5)))
-            button(mut v, "open", "Ouvrir le lien", "⌘O", .Open, k)
+            button(mut v, "open", "Ouvrir le lien", "⌘O", .Open, k, k.veil)
         }
         .Markdown => markdown(head(it.text, PREVIEW_BYTES), k, mut v)
         .Code | .Command => v.text_box("code", head(it.text, PREVIEW_BYTES), .Fill, .Hug, ink(mut v, k.text, ui.Font { line_height: 19.0, ..ui.Font.sized(12.5, ui.FACE_MONO) }))
@@ -386,21 +386,21 @@ priv fn foot(s: State, k: Ink, mut v: ui.View<Msg>) {
         if !s.note.is_empty() {
             v.text("note", cut(mut v, s.note, font(12.5), 330.0), ink(mut v, k.text, font(12.5)))
         } else if !s.trusted {
-            button(mut v, "trust", "Autoriser le collage direct", "", .AskTrust, k)
+            button(mut v, "trust", "Autoriser le collage direct", "", .AskTrust, k, k.veil)
         } else {
             v.text("note", "Un mois d’historique", ink(mut v, k.soft, font(12.5)))
         }
         v.space()
         if s.current() is .Some(i) {
-            button(mut v, "delete", "Supprimer", "⌘⌫", .Delete, k)
-            button(mut v, "pin", if s.items[i].pinned { "Désépingler" } else { "Épingler" }, "⌘P", .Pin, k)
-            button(mut v, "paste", if s.trusted { "Coller" } else { "Copier" }, "⏎", .Paste { plain: false }, k)
+            button(mut v, "delete", "Supprimer", "⌘⌫", .Delete, k, ui.Color.clear())
+            button(mut v, "pin", if s.items[i].pinned { "Désépingler" } else { "Épingler" }, "⌘P", .Pin, k, ui.Color.clear())
+            button(mut v, "paste", if s.trusted { "Coller" } else { "Copier" }, "⏎", .Paste { plain: false }, k, ui.Color.clear())
         }
     }
 }
 
-priv fn button(mut v: ui.View<Msg>, key: str, label: str, hint: str, move msg: Msg, k: Ink) {
-    let style = v.style(ui.Style { radius: 8.0, corners: .Squircle, pad: ui.Insets.xy(9.0, 0.0), hover_bg: .Some(k.veil), bg: .Some(ui.Color.clear()) })
+priv fn button(mut v: ui.View<Msg>, key: str, label: str, hint: str, move msg: Msg, k: Ink, bg: ui.Color) {
+    let style = v.style(ui.Style { radius: 8.0, corners: .Squircle, pad: ui.Insets.xy(9.0, 0.0), hover_bg: .Some(k.chosen), bg: .Some(bg) })
     v.row(key, ui.Box { w: .Hug, h: .Fixed(28.0), gap: 7.0, align: .Center, style }) { mut v =>
         v.text("label", label, ink(mut v, k.text, ui.Font.sized(12.5, ui.FACE_MEDIUM)))
         if !hint.is_empty() { v.text("hint", hint, ink(mut v, k.soft, font(12.5))) }

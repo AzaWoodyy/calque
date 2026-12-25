@@ -95,7 +95,8 @@ pub fn run(dir: str, move plan: Plan) -> bool needs { ui.WindowHost, Board, Desk
                 let _ = w.set_dock_icon_visible(false)
             }
             let _ = r.send(mut s, ui.app.MAIN, .Prune) { mut s, move m, mut cmds => s.update(move m, mut cmds) }
-            if plan.show { let _ = r.send(mut s, ui.app.MAIN, .Toggle) { mut s, move m, mut cmds => s.update(move m, mut cmds) } }
+            // Opens the way ⌘⇧V does: an event sent to the hidden window.
+            if plan.show { let _ = r.with_window(ui.app.MAIN) { mut w => let _ = w.post_event(ui.engine.EV_HOTKEY, 0, HOTKEY.to_i32(), 0) } }
             if !hotkey && !plan.show { return false }
         }
         if s.opening || s.visible {
