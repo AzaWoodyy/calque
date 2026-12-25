@@ -71,6 +71,12 @@ priv fn send_images(s: State, mut pics: Pictures, mut w: ui.Window) -> bool need
     sent
 }
 
+/// Frees every image. The window holds 256 at most, and the app runs for weeks.
+priv fn drop_images(mut pics: Pictures, mut w: ui.Window) needs { ui.WindowHost } {
+    for (_, p) in pics.all.entries() { w.release_image(p.id) }
+    pics = Pictures {}
+}
+
 /// What a run does besides being the app: used to look at the panel without pressing keys.
 pub struct Plan {
     pub show: bool = false
@@ -119,6 +125,9 @@ pub fn run(dir: str, move plan: Plan) -> bool needs { ui.WindowHost, Board, Desk
             }
             if s.opening { let _ = r.send(mut s, ui.app.MAIN, .Shown) { mut s, move m, mut cmds => s.update(move m, mut cmds) } }
             if sent { r.invalidate(ui.app.MAIN) }
+        }
+        if !s.opening && !s.visible && !pics.all.is_empty() {
+            let _ = r.with_window(ui.app.MAIN) { mut w => drop_images(mut pics, mut w) }
         }
         if plan.show && s.visible {
             // A few turns between two steps, so that the window has drawn the last one.

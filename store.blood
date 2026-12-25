@@ -183,7 +183,8 @@ pub fn prune(dir: str, now: i64) -> i64 needs { sql.Db, std.sys.Fs } fails { sql
     let sites = Set.new<str>()
     for l in sql"SELECT text FROM clips WHERE kind = $link".query_as<Link>()? { sites.insert("${site_of(l.text)}.png") }
     for f in std.sys.Fs.list(icons_dir(dir))? {
-        if !sites.contains(f.name) { std.sys.Fs.remove("${icons_dir(dir)}/${f.name}")? }
+        // Another ending is a logo being written.
+        if f.name.ends_with(".png") && !sites.contains(f.name) { std.sys.Fs.remove("${icons_dir(dir)}/${f.name}")? }
     }
     gone
 }

@@ -23,7 +23,7 @@ pub layer Web.Live: Web needs { http.Client, Mac, objc.AutoreleasePool } {
         let req = http.ClientRequest.get(url)
             .with_timeout(http.ClientTimeout { total_ms: WAIT_MS })
             .with_max_response_bytes(MAX_REPLY)
-        let .Ok(r) = try http.execute_with_redirects(req, http.RedirectConfig {}) else { return Reply {} }
+        let .Ok(r) = try http.execute_with_redirects(req, http.RedirectConfig { max_redirects: 3 }) else { return Reply {} }
         if !r.is_ok() { return Reply {} }
         Reply { url: r.url.clone(), body: r.body.clone() }
     }
@@ -43,7 +43,7 @@ pub fn icons_dir(dir: str) -> str { "$dir/icons" }
 pub fn icon_path(dir: str, site: str) -> str { "$dir/icons/$site.png" }
 
 /// Names that only mean something on a local network.
-const LOCAL: [str; 9] = ["local", "localhost", "lan", "home", "internal", "intranet", "corp", "test", "arpa"]
+const LOCAL: [str; 10] = ["local", "box", "localhost", "lan", "home", "internal", "intranet", "corp", "test", "arpa"]
 
 /// The public host a link points to, or "" when there is none to ask: an address, a port, a login
 /// or a local name. What comes out is safe as a file name.
@@ -103,9 +103,13 @@ priv fn icon_of(site: str) -> Vec<u8> needs { Web } {
 priv fn drawn(bytes: [u8]) -> Vec<u8> needs { Web } {
     if bytes.is_empty() { return [] }
     try {
-        let full = try { image.decode(bytes, image.Caps.default())? } catch { _ => image.decode(Web.as_png(bytes), image.Caps.default())? }
-        if std.num.min(full.w, full.h) < MIN_ICON { return [] }
+        // macOS only gets the formats Blood does not read, never an image refused for its size.
+        let full = try { image.decode(bytes, image.Caps.default())? } catch {
+            image.Error.Unsupported => image.decode(Web.as_png(bytes), image.Caps.default())?
+            _ => ?
+        }
         let (w, h) = fit(full.w, full.h, ICON)
+        if std.num.min(w, h) < MIN_ICON { return [] }
         let small = image.resize(full, w, h)?
         let px = small.pixels.clone()
         let i: u64 = 0
@@ -131,7 +135,7 @@ pub fn icon_links(html: str, page: str) -> Vec<str> {
         if !rel.contains("icon") || rel.contains("mask-icon") || href.lower().contains(".svg") { continue }
         let url = resolve(page, href)
         if url.is_empty() { continue }
-        let size = std.text.parse_i64(attribute(tag, "sizes").split("x")[0]) ?? 0
+        let size = std.num.clamp<i64>(std.text.parse_i64(attribute(tag, "sizes").split("x")[0]) ?? 0, 0, 4096)
         let score: i64 = if rel.contains("apple-touch-icon") { 10_000 + size } else { size }
         found.push((score, url))
     }

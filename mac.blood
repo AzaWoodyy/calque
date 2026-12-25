@@ -105,6 +105,8 @@ extern service Mac {
 
     @objc_class("NSBitmapImageRep") fn rep_class() -> objc.ObjcClass
     @objc("imageRepWithData:") fn rep(c: objc.ObjcClass, d: objc.Id<objc.NsData>) -> Option<objc.Id<NsRep>>
+    @objc("pixelsWide") fn rep_w(r: objc.Id<NsRep>) -> i64
+    @objc("pixelsHigh") fn rep_h(r: objc.Id<NsRep>) -> i64
     @objc("representationUsingType:properties:") fn rep_data(r: objc.Id<NsRep>, kind: u64, props: objc.Id<NsDict>) -> Option<objc.Id<objc.NsData>>
     @objc_class("NSDictionary") fn dict_class() -> objc.ObjcClass
     @objc("dictionary") fn dict(c: objc.ObjcClass) -> Option<objc.Id<NsDict>>
@@ -212,11 +214,18 @@ priv fn tiff_as_png(p: objc.Id<Pasteboard>) -> Vec<u8> needs { Mac, objc.Autorel
     data_as_png(tiff)
 }
 
-/// Any image macOS reads, as a PNG; empty when it is not one.
+/// The most pixels `image_as_png` unpacks: a small file can announce an image that fills the memory.
+const MAX_PIXELS: i64 = 4_000_000
+
+/// Any image macOS reads, as a PNG; empty when it is not one, or is too large for a logo.
 pub fn image_as_png(bytes: [u8]) -> Vec<u8> needs { Mac, objc.AutoreleasePool } {
     objc.with_autorelease_pool() {
         let .Some(d) = Mac.data(Mac.data_class(), bytes, bytes.len()) else { return [] }
         defer objc.end_autoreleased(move d)
+        let .Some(rep) = Mac.rep(Mac.rep_class(), d) else { return [] }
+        let (w, h) = (Mac.rep_w(rep), Mac.rep_h(rep))
+        objc.end_autoreleased(move rep)
+        if w <= 0 || h <= 0 || w > MAX_PIXELS || h > MAX_PIXELS / w { return [] }
         data_as_png(d)
     }
 }
