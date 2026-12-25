@@ -87,7 +87,7 @@ pub struct Item {
     pub image: str = ""
     pub w: i64 = 0
     pub h: i64 = 0
-    /// Unix seconds of the last copy.
+    /// When it was last copied, in milliseconds since 1970.
     pub at: i64
     pub copies: i64 = 1
     pub pinned: bool = false

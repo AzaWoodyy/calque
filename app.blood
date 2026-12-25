@@ -180,7 +180,8 @@ priv fn State.turn(mut s: State, by: i64) {
 
 // ---- What touches the outside ----
 
-priv fn now() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1_000_000_000 }
+/// Milliseconds since 1970: in seconds, two quick copies would have no order.
+priv fn now() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1_000_000 }
 
 /// Reads the history again.
 pub fn State.reload(mut s: State) needs { sql.Db, std.sys.Clock } fails { sql.Error } {

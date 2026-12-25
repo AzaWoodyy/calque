@@ -1,0 +1,252 @@
+namespace presse
+
+/// An app on an empty history (`ready` in store_tests makes it).
+priv fn fresh() -> State needs { sql.Db, std.sys.Fs, std.sys.Clock } fails { sql.Error, std.sys.IoError } {
+    ready()?
+    State.new(DIR)
+}
+
+/// Sends `msg` and the messages it asks for at once; returns those it asks for later.
+priv fn tell(mut s: State, move msg: Msg) -> u64 needs { Board, Desk, sql.Db, std.sys.Fs, std.sys.Clock } {
+    let cmds: ui.Cmds<Msg> = ui.Cmds.new<Msg>()
+    s.update(move msg, mut cmds)
+    let later: u64 = 0
+    while cmds.pop() is .Some(e) {
+        match move e {
+            .Send { msg: next } => later += tell(mut s, move next)
+            .After { .. } => later += 1
+            _ => ()
+        }
+    }
+    later
+}
+
+priv fn copy(mut s: State, text: str) needs { Fake, Board, Desk, sql.Db, std.sys.Fs, std.sys.Clock, std.sys.Clock.TestControl } {
+    std.sys.Clock.Test.advance(std.time.millis(1000))
+    Fake.copy(Paper { text: text.clone() }, Source { name: "Safari" })
+    let _ = tell(mut s, .Tick)
+}
+
+priv fn open(mut s: State) needs { Board, Desk, sql.Db, std.sys.Fs, std.sys.Clock } {
+    let _ = tell(mut s, .Toggle)
+    let _ = tell(mut s, .Shown)
+    let _ = tell(mut s, .Focus(true))
+}
+
+priv fn chosen(s: State) -> str { if s.current() is .Some(i) { s.items[i].text.clone() } else { "" } }
+
+test "a copy enters the history once, with the app it came from" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, FakeMac, sql.sqlite.Memory } {
+        let s = fresh()?
+        copy(mut s, "un")
+        let _ = tell(mut s, .Tick)
+        assert s.items.len() == 1 && s.items[0].source.name == "Safari" && s.items[0].copies == 1
+    }
+}
+
+test "a secret never enters the history" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, FakeMac, sql.sqlite.Memory } {
+        let s = fresh()?
+        Fake.clear(true)
+        for _i in 0..5 { let _ = tell(mut s, .Tick) }
+        assert s.items.is_empty() && load()?.is_empty()
+    }
+}
+
+test "a clip that arrives just after the pasteboard was cleared is kept" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, FakeMac, sql.sqlite.Memory } {
+        let s = fresh()?
+        Fake.clear(false)
+        let _ = tell(mut s, .Tick)
+        assert s.seen != Board.count()
+        copy(mut s, "tard")
+        assert s.items.len() == 1
+        Fake.clear(false)
+        for _i in 0..5 { let _ = tell(mut s, .Tick) }
+        assert s.seen == Board.count()
+    }
+}
+
+test "opening selects the latest clip, even below the pinned ones" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, FakeMac, sql.sqlite.Memory } {
+        let s = fresh()?
+        copy(mut s, "un")
+        copy(mut s, "deux")
+        open(mut s)
+        assert s.visible && chosen(s) == "deux"
+        let _ = tell(mut s, .Move(1))
+        assert chosen(s) == "un"
+        let _ = tell(mut s, .Pin)
+        assert s.lines[0] == .Head(.Pinned) && s.lines[1] == .Clip(1) && chosen(s) == "un"
+        let _ = tell(mut s, .Toggle)
+        assert !s.visible
+        open(mut s)
+        assert chosen(s) == "deux"
+    }
+}
+
+test "pasting writes the clip, hides the panel, then presses ⌘V" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, FakeMac, sql.sqlite.Memory } {
+        let s = fresh()?
+        copy(mut s, "un")
+        copy(mut s, "deux")
+        open(mut s)
+        let _ = tell(mut s, .Move(1))
+        std.sys.Clock.Test.advance(std.time.millis(1))
+        assert tell(mut s, .Paste { plain: false }) == 1
+        assert !s.visible && Fake.on_board() == .Some(Paper { text: "un" }) && Fake.pastes() == 0
+        let _ = tell(mut s, .PressPaste)
+        assert Fake.pastes() == 1
+        // Our own write is not a new copy, and the clip is now the latest.
+        let _ = tell(mut s, .Tick)
+        assert s.items.len() == 2 && s.items[0].text == "un" && s.items[0].copies == 1
+    }
+}
+
+test "without the permission the clip is copied, and macOS asks once" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, FakeMac, sql.sqlite.Memory } {
+        let s = fresh()?
+        Fake.set_trusted(false)
+        copy(mut s, "un")
+        for _i in 0..2 {
+            open(mut s)
+            assert tell(mut s, .Paste { plain: false }) == 0
+        }
+        assert Fake.on_board() == .Some(Paper { text: "un" }) && Fake.asked() == 1
+    }
+}
+
+test "a click selects, a second click on the same clip pastes" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, FakeMac, sql.sqlite.Memory } {
+        let s = fresh()?
+        copy(mut s, "un")
+        copy(mut s, "deux")
+        open(mut s)
+        let first = s.items[1].id
+        assert tell(mut s, .Click(first)) == 0 && s.visible && chosen(s) == "un"
+        assert tell(mut s, .Click(first)) == 1 && !s.visible
+    }
+}
+
+test "search and filters narrow the list, Esc clears then closes" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, FakeMac, sql.sqlite.Memory } {
+        let s = fresh()?
+        copy(mut s, "https://a.fr")
+        copy(mut s, "Un café à Lyon")
+        copy(mut s, "#ff0000")
+        open(mut s)
+        let _ = tell(mut s, .Search("CAFE"))
+        assert s.lines.len() == 2 && chosen(s) == "Un café à Lyon"
+        let _ = tell(mut s, .Search("rien du tout"))
+        assert s.lines.is_empty() && s.selected == 0
+        assert tell(mut s, .Paste { plain: false }) == 0 && s.visible
+        let _ = tell(mut s, .Hide)
+        assert s.visible && s.query.is_empty() && s.lines.len() == 4
+        let _ = tell(mut s, .Turn(2))
+        assert s.filter == .Some(.Link) && chosen(s) == "https://a.fr"
+        let _ = tell(mut s, .Turn(-2))
+        assert s.filter is .None
+        let _ = tell(mut s, .Turn(-1))
+        assert s.filter == .Some(.File) && s.lines.is_empty()
+        let _ = tell(mut s, .Hide)
+        assert !s.visible
+    }
+}
+
+test "deleting selects the next clip, then the one above at the end" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, FakeMac, sql.sqlite.Memory } {
+        let s = fresh()?
+        for t in ["un", "deux", "trois"] { copy(mut s, t) }
+        open(mut s)
+        let _ = tell(mut s, .Move(1))
+        let _ = tell(mut s, .Delete)
+        assert chosen(s) == "un" && s.items.len() == 2
+        let _ = tell(mut s, .Delete)
+        assert chosen(s) == "trois"
+        let _ = tell(mut s, .Delete)
+        assert s.items.is_empty() && s.selected == 0
+        let _ = tell(mut s, .Delete)
+        assert s.note.is_empty()
+    }
+}
+
+test "opening a clip goes to the link, the file or the page" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, FakeMac, sql.sqlite.Memory } {
+        let s = fresh()?
+        copy(mut s, "www.a.fr/x")
+        open(mut s)
+        let _ = tell(mut s, .Open)
+        assert Fake.opened() == ["https://www.a.fr/x"] && !s.visible
+        copy(mut s, "du texte sans page")
+        open(mut s)
+        let _ = tell(mut s, .Open)
+        assert s.visible
+    }
+}
+
+test "the panel closes when another app takes the focus" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, FakeMac, sql.sqlite.Memory } {
+        let s = fresh()?
+        copy(mut s, "un")
+        let _ = tell(mut s, .Toggle)
+        let _ = tell(mut s, .Shown)
+        // Not focused yet: macOS has not handed the keyboard over.
+        let _ = tell(mut s, .Focus(false))
+        assert s.visible
+        let _ = tell(mut s, .Focus(true))
+        let _ = tell(mut s, .Focus(false))
+        assert !s.visible
+    }
+}
+
+test "the selection stays in sight in a long list" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, FakeMac, sql.sqlite.Memory } {
+        let s = fresh()?
+        for i in 0..40 { copy(mut s, "clip numéro $i") }
+        open(mut s)
+        let _ = tell(mut s, .Move(1_000_000))
+        assert chosen(s) == "clip numéro 0" && s.list.offset() == ui.engine.units(HEAD_H + CLIP_H * 40.0 - LIST_H)
+        let _ = tell(mut s, .Move(-1_000_000))
+        assert chosen(s) == "clip numéro 39" && s.list.offset() == 0
+    }
+}
+
+test "the keys work while typing in the search field" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, FakeMac, sql.sqlite.Memory } {
+        let s = fresh()?
+        for t in ["pomme", "poire", "cerise"] { copy(mut s, t) }
+        open(mut s)
+        let w = ui.Scene.open<Msg>(1024, PANEL_W, PANEL_H)
+        let sh = ui.FakeShell {}
+        let pics = Pictures {}
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, { s, mut v => draw(s, pics, mut v) })
+        let events: Vec<ui.Input> = [
+            .Focus { id: search_id() }
+            .Commit { text: "po" }
+            .Key { key: .Down }
+            .Key { key: .Char { ch: 'p' }, mods: ui.Mods { cmd: true } }
+        ]
+        for e in events {
+            w.input_with(mut s, e, { s, mut v => draw(s, pics, mut v) }, { mut s, move m, move cmds => s.update(move m, mut cmds); move cmds })
+            let _ = w.step_with(s, mut sh, ui.OutlineText {}, { s, mut v => draw(s, pics, mut v) })
+        }
+        assert s.query == "po"
+        assert s.lines.len() == 4 && chosen(s) == "pomme"
+        assert s.items[s.current() ?? 0].pinned
+        w.input_with(mut s, .Key { key: .Enter }, { s, mut v => draw(s, pics, mut v) }, { mut s, move m, move cmds => s.update(move m, mut cmds); move cmds })
+        assert Fake.on_board() == .Some(Paper { text: "pomme" }) && !s.visible
+    }
+}
+
+test "the hotkey opens the hidden panel" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, FakeMac, sql.sqlite.Memory } {
+        let s = fresh()?
+        copy(mut s, "un")
+        let w = ui.Scene.open<Msg>(1024, PANEL_W, PANEL_H)
+        let sh = ui.FakeShell {}
+        let pics = Pictures {}
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, { s, mut v => draw(s, pics, mut v) })
+        w.input_with(mut s, .Key { key: .Hotkey { id: HOTKEY } }, { s, mut v => draw(s, pics, mut v) }, { mut s, move m, move cmds => s.update(move m, mut cmds); move cmds })
+        assert s.opening && chosen(s) == "un"
+    }
+}

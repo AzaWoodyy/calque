@@ -39,8 +39,9 @@ priv fn landscape(w: u32, h: u32) -> Vec<u8> fails { image.Error } {
 }
 
 priv fn seed(dir: str) needs { sql.Db, std.sys.Fs, std.sys.Clock } fails { sql.Error, std.sys.IoError, image.Error } {
-    let now = std.sys.Clock.wall().ns / 1_000_000_000
-    let hour: i64 = 3600
+    let now = std.sys.Clock.wall().ns / 1_000_000
+    let minute: i64 = 60_000
+    let hour = minute * 60
     let day = hour * 24
     let put = [
         (26 * day, "Bonjour,\n\nMerci pour ton retour. Je te propose mardi à 14 h pour en parler.\n\nÀ bientôt", NOTES, "")
@@ -54,12 +55,12 @@ priv fn seed(dir: str) needs { sql.Db, std.sys.Fs, std.sys.Clock } fails { sql.E
         (3 * hour, "git log --oneline --graph", TERMINAL, "")
         (2 * hour, "#1E90FF", SAFARI, "https://example.com/couleurs")
         (hour, "https://github.com/anomalyco/blood", SAFARI, "")
-        (120, "Le presse-papiers garde ce que tu copies pendant un mois, puis l’oublie. Ce que tu épingles reste.", SAFARI, "https://example.com/article")
+        (2 * minute, "Le presse-papiers garde ce que tu copies pendant un mois, puis l’oublie. Ce que tu épingles reste.", SAFARI, "https://example.com/article")
     ]
     for (ago, text, app, page) in put {
         let _ = presse.add(dir, presse.Paper { text: text.clone(), page: page.clone() }, from_app(app), now - ago)?
     }
-    let _ = presse.add(dir, presse.Paper { png: landscape(1440, 900)? }, from_app(PREVIEW_APP), now - 40 * 60)?
+    let _ = presse.add(dir, presse.Paper { png: landscape(1440, 900)? }, from_app(PREVIEW_APP), now - 40 * minute)?
     let _ = presse.add(dir, presse.Paper { files: ["/System/Applications/Calendar.app", "/System/Library/CoreServices/Finder.app"] }, from_app(FINDER), now - 4 * hour)?
     for it in presse.load()? { if it.text.starts_with("12 rue") || it.text.starts_with("docker") { presse.set_pinned(it.id, true)? } }
 }

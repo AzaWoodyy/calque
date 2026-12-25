@@ -16,7 +16,7 @@ pub fn Group.title(g: Group) -> str {
 }
 
 /// Clips older than this are dropped, unless they are pinned.
-pub const KEEP_SECS: i64 = 30 * 86_400
+pub const KEEP_MS: i64 = 30 * 86_400_000
 
 /// Days since Monday.
 priv fn weekday(days: i64) -> i64 {
@@ -43,8 +43,9 @@ const MONTHS: [str; 12] = [
 @derive(Copy, Eq, Show)
 pub struct Moment { pub day: i64, pub hour: u8, pub minute: u8 }
 
-pub fn moment(secs: i64) -> Moment needs { std.sys.Clock } {
-    let t = std.time.Timestamp { ns: secs * 1_000_000_000 }
+/// The local moment of `ms`, in milliseconds since 1970.
+pub fn moment(ms: i64) -> Moment needs { std.sys.Clock } {
+    let t = std.time.Timestamp { ns: ms * 1_000_000 }
     let dt = std.time.local(t) ?? std.time.utc(t)
     Moment { day: std.time.days_from_civil(dt.date), hour: dt.time.hour, minute: dt.time.minute }
 }

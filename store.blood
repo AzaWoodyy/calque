@@ -167,7 +167,7 @@ priv fn remove_image(dir: str, name: str) needs { std.sys.Fs } fails { std.sys.I
 /// Drops the clips older than a month, except the pinned ones, and the images nothing points to.
 /// Returns how many clips went.
 pub fn prune(dir: str, now: i64) -> i64 needs { sql.Db, std.sys.Fs } fails { sql.Error, std.sys.IoError } {
-    let limit = now - KEEP_SECS
+    let limit = now - KEEP_MS
     let gone = sql"DELETE FROM clips WHERE pinned = 0 AND at < $limit".exec()?
     let kept = Set.new<str>()
     for p in sql"SELECT image FROM clips WHERE image != ''".query_as<ImageName>()? { kept.insert(p.image.clone()) }

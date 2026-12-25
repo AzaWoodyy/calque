@@ -1,7 +1,7 @@
 namespace presse
 
 const DIR: str = "/presse"
-const NOW: i64 = 1_790_000_000
+const NOW: i64 = 1_790_000_000_000
 
 priv fn ready() needs { sql.Db, std.sys.Fs } fails { sql.Error, std.sys.IoError } {
     make_dirs(DIR)?
@@ -87,8 +87,8 @@ test "after a month only the pinned clips stay" {
         let .Some(pin) = add(DIR, Paper { png: png(4, 4, 20)? }, Source {}, NOW)? else { assert false; return }
         set_pinned(pin, true)?
         let _ = add(DIR, Paper { text: "récent" }, Source {}, NOW + 10)?
-        assert prune(DIR, NOW + KEEP_SECS)? == 0
-        assert prune(DIR, NOW + KEEP_SECS + 1)? == 1
+        assert prune(DIR, NOW + KEEP_MS)? == 0
+        assert prune(DIR, NOW + KEEP_MS + 1)? == 1
         let all = load()?
         assert all.len() == 2 && all[0].text == "récent" && all[1].id == pin && all[1].pinned
         assert std.sys.Fs.list(images_dir(DIR))?.len() == 3
