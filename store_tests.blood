@@ -1,0 +1,100 @@
+namespace presse
+
+const DIR: str = "/presse"
+const NOW: i64 = 1_790_000_000
+
+priv fn ready() needs { sql.Db, std.sys.Fs } fails { sql.Error, std.sys.IoError } {
+    make_dirs(DIR)?
+    open_store()?
+}
+
+priv fn png(w: u32, h: u32, shade: u8) -> Vec<u8> fails { image.Error } {
+    let pixels = Vec.filled<u8>(w.to_u64() * h.to_u64() * 4, shade)
+    image.png_encode(image.Image { w, h, pixels })?
+}
+
+test "a clip comes back whole, with its source" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        ready()?
+        let p = Paper { text: "git status", html: std.bytes.of_str("<b>git status</b>"), page: "https://a.fr/x" }
+        let .Some(id) = add(DIR, p, Source { name: "Safari", path: "/Applications/Safari.app" }, NOW)? else { assert false; return }
+        let all = load()?
+        assert all.len() == 1
+        assert all[0].kind == .Command && all[0].text == "git status" && all[0].source.name == "Safari"
+        assert all[0].page == "https://a.fr/x" && all[0].at == NOW && !all[0].pinned
+        assert paper(DIR, id, false)?.html == std.bytes.of_str("<b>git status</b>")
+        assert paper(DIR, id, true)? == Paper { text: "git status" }
+    }
+}
+
+test "copying the same thing again moves it to the top" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        ready()?
+        let first = add(DIR, Paper { text: "un" }, Source {}, NOW)?
+        let _ = add(DIR, Paper { text: "deux" }, Source {}, NOW + 1)?
+        assert add(DIR, Paper { text: "un" }, Source {}, NOW + 2)? == first
+        let all = load()?
+        assert all.len() == 2 && all[0].text == "un" && all[0].copies == 2 && all[0].at == NOW + 2
+    }
+}
+
+test "blank clips are not kept" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        ready()?
+        assert add(DIR, Paper { text: " \n\t" }, Source {}, NOW)? is .None
+        assert load()?.is_empty()
+    }
+}
+
+test "images keep their size and get small versions" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        ready()?
+        let bytes = png(400, 200, 200)?
+        let .Some(id) = add(DIR, Paper { png: bytes.clone() }, Source {}, NOW)? else { assert false; return }
+        let it = load()?[0]
+        assert it.kind == .Image && it.w == 400 && it.h == 200
+        assert paper(DIR, id, false)?.png == bytes
+        let thumb = image.decode(std.sys.Fs.read(thumb_path(DIR, it.image))?, image.Caps.default())?
+        assert thumb.w == 88 && thumb.h == 44
+        delete(DIR, id)?
+        assert std.sys.Fs.list(images_dir(DIR))?.is_empty()
+    }
+}
+
+test "an image that cannot be read is not kept" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        ready()?
+        assert try { add(DIR, Paper { png: [1, 2, 3] }, Source {}, NOW)? is .None } catch { _ => true }
+        assert load()?.is_empty()
+    }
+}
+
+test "files come back as files, or as their paths" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        ready()?
+        let files = ["/a/Un.pdf", "/a/Deux.pdf"]
+        let .Some(id) = add(DIR, Paper { text: "Un.pdf", files: files.to_vec() }, Source {}, NOW)? else { assert false; return }
+        assert load()?[0].kind == .File
+        assert paper(DIR, id, false)?.files == files.to_vec()
+        assert paper(DIR, id, true)?.text == "/a/Un.pdf\n/a/Deux.pdf"
+    }
+}
+
+test "after a month only the pinned clips stay" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        ready()?
+        let _ = add(DIR, Paper { png: png(4, 4, 10)? }, Source {}, NOW)?
+        let .Some(pin) = add(DIR, Paper { png: png(4, 4, 20)? }, Source {}, NOW)? else { assert false; return }
+        set_pinned(pin, true)?
+        let _ = add(DIR, Paper { text: "récent" }, Source {}, NOW + 10)?
+        assert prune(DIR, NOW + KEEP_SECS)? == 0
+        assert prune(DIR, NOW + KEEP_SECS + 1)? == 1
+        let all = load()?
+        assert all.len() == 2 && all[0].text == "récent" && all[1].id == pin && all[1].pinned
+        assert std.sys.Fs.list(images_dir(DIR))?.len() == 3
+    }
+}
+
+test "fit never enlarges" {
+    assert fit(4000, 2000, 1000) == (1000, 500) && fit(30, 20, 88) == (30, 20) && fit(5000, 1, 100) == (100, 1)
+}

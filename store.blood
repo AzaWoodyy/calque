@@ -1,0 +1,179 @@
+/// Where the history lives: one SQLite file for the clips, one folder for the images.
+/// Each clip is kept once; copying it again moves it to the top.
+namespace presse
+
+const SCHEMA: str = "CREATE TABLE IF NOT EXISTS clips(id INTEGER PRIMARY KEY, hash TEXT NOT NULL UNIQUE, kind TEXT NOT NULL, text TEXT NOT NULL, html BLOB NOT NULL, rtf BLOB NOT NULL, bytes INTEGER NOT NULL, source TEXT NOT NULL, source_path TEXT NOT NULL, page TEXT NOT NULL, image TEXT NOT NULL, w INTEGER NOT NULL, h INTEGER NOT NULL, at INTEGER NOT NULL, copies INTEGER NOT NULL, pinned INTEGER NOT NULL); CREATE INDEX IF NOT EXISTS clips_at ON clips(at);"
+
+/// The longest side, in pixels, of the two small versions kept beside an image.
+pub const THUMB: u32 = 88
+pub const PREVIEW: u32 = 1_000
+
+@derive(sql.Row)
+priv struct Row {
+    id: i64
+    kind: str
+    text: str
+    bytes: i64
+    source: str
+    source_path: str
+    page: str
+    image: str
+    w: i64
+    h: i64
+    at: i64
+    copies: i64
+    pinned: bool
+}
+
+@derive(sql.Row)
+priv struct Id { id: i64 }
+
+@derive(sql.Row)
+priv struct Picture { image: str }
+
+@derive(sql.Row)
+priv struct Full {
+    kind: str
+    text: str
+    html: Vec<u8>
+    rtf: Vec<u8>
+    image: str
+}
+
+pub fn images_dir(dir: str) -> str { "$dir/images" }
+pub fn image_path(dir: str, image: str) -> str { "$dir/images/$image.png" }
+pub fn thumb_path(dir: str, image: str) -> str { "$dir/images/$image.thumb.png" }
+pub fn preview_path(dir: str, image: str) -> str { "$dir/images/$image.preview.png" }
+
+/// Makes the folders, closed to the other users of the Mac.
+pub fn make_dirs(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    for d in [dir.clone(), images_dir(dir)] {
+        if !std.sys.Fs.exists(d)? { std.sys.Fs.create_dir_mode(d, 0o700)? }
+    }
+}
+
+pub fn open_store() needs { sql.Db } fails { sql.Error } { sql.exec_script(SCHEMA)? }
+
+/// What a paper is, before it is stored.
+pub fn Paper.kind(p: Paper) -> Kind {
+    if !p.png.is_empty() { return .Image }
+    if !p.files.is_empty() { return .File }
+    classify(p.text)
+}
+
+priv fn hash_of(p: Paper, kind: Kind) -> str {
+    match kind {
+        .Image => std.enc.hex_32(std.crypto.sha256(p.png))
+        .File => std.enc.hex_32(std.crypto.sha256(std.bytes.of_str("file\n${std.text.join(p.files, "\n")}")))
+        _ => std.enc.hex_32(std.crypto.sha256(std.bytes.of_str("text\n${p.text}")))
+    }
+}
+
+/// The size that fits `max` on its longest side, never larger than the image.
+pub fn fit(w: u32, h: u32, max: u32) -> (u32, u32) {
+    let long = std.num.max(w, h)
+    if long <= max || long == 0 { return (w, h) }
+    let sw = (w.to_u64() * max.to_u64() / long.to_u64()).to_u32()
+    let sh = (h.to_u64() * max.to_u64() / long.to_u64()).to_u32()
+    (std.num.max(sw, 1), std.num.max(sh, 1))
+}
+
+/// Writes the image and its two small versions, and returns its size.
+priv fn save_image(dir: str, name: str, png: [u8]) -> (i64, i64) needs { std.sys.Fs } fails { std.sys.IoError, image.Error } {
+    let full = image.decode(png, image.Caps.default())?
+    let (pw, ph) = fit(full.w, full.h, PREVIEW)
+    let preview = image.resize(full, pw, ph)?
+    let (tw, th) = fit(full.w, full.h, THUMB)
+    let thumb = image.resize(preview, tw, th)?
+    std.sys.Fs.write_atomic(preview_path(dir, name), image.png_encode(preview)?)?
+    std.sys.Fs.write_atomic(thumb_path(dir, name), image.png_encode(thumb)?)?
+    std.sys.Fs.write_atomic(image_path(dir, name), png)?
+    (full.w.to_i64(), full.h.to_i64())
+}
+
+/// Keeps a clip, or moves it to the top when it is already there. Returns its id, or `.None` for a
+/// clip with nothing in it.
+pub fn add(dir: str, p: Paper, source: Source, at: i64) -> Option<i64> needs { sql.Db, std.sys.Fs } fails { sql.Error, std.sys.IoError, image.Error } {
+    let kind = p.kind()
+    if kind != .Image && kind != .File && p.text.trim().is_empty() { return .None }
+    let hash = hash_of(p, kind)
+    let known = sql"UPDATE clips SET at = $at, copies = copies + 1 WHERE hash = $hash RETURNING id".returning_opt<Id>()?
+    if known is .Some(k) { return .Some(k.id) }
+    let name = if kind == .Image { hash.clone() } else { "" }
+    let (w, h) = if kind == .Image { save_image(dir, name, p.png)? } else { (0i64, 0i64) }
+    let text = if kind == .File { std.text.join(p.files, "\n") } else if kind == .Image { "" } else { p.text.clone() }
+    let bytes = if kind == .Image { p.png.len().to_i64() } else { text.len().to_i64() }
+    let id = sql"INSERT INTO clips(hash, kind, text, html, rtf, bytes, source, source_path, page, image, w, h, at, copies, pinned) VALUES($hash, ${kind.tag()}, $text, ${p.html}, ${p.rtf}, $bytes, ${source.name}, ${source.path}, ${p.page}, $name, $w, $h, $at, 1, 0) RETURNING id".returning_one<Id>()?.id
+    .Some(id)
+}
+
+/// Every clip, the latest first, without the end of the long texts.
+pub fn load() -> Vec<Item> needs { sql.Db } fails { sql.Error } {
+    let rows = sql"SELECT id, kind, substr(text, 1, 65536) AS text, bytes, source, source_path, page, image, w, h, at, copies, pinned FROM clips ORDER BY at DESC, id DESC".query_as<Row>()?
+    let out: Vec<Item> = Vec.with_capacity<Item>(rows.len())
+    for r in rows {
+        let kind = Kind.from_tag(r.kind)
+        let source = Source { name: r.source.clone(), path: r.source_path.clone() }
+        let text = head(r.text, HEAD_BYTES)
+        out.push(Item {
+            id: r.id
+            kind
+            haystack: haystack(kind, text, source, r.page)
+            text
+            bytes: r.bytes
+            source
+            page: r.page.clone()
+            image: r.image.clone()
+            w: r.w
+            h: r.h
+            at: r.at
+            copies: r.copies
+            pinned: r.pinned
+        })
+    }
+    out
+}
+
+/// The whole clip, ready to go back on the pasteboard. `plain` leaves its formatting out.
+pub fn paper(dir: str, id: i64, plain: bool) -> Paper needs { sql.Db, std.sys.Fs } fails { sql.Error, std.sys.IoError } {
+    let r = sql"SELECT kind, text, html, rtf, image FROM clips WHERE id = $id".query_one<Full>()?
+    match Kind.from_tag(r.kind) {
+        .Image => Paper { png: std.sys.Fs.read(image_path(dir, r.image))? }
+        .File => if plain { Paper { text: r.text } } else { Paper { files: r.text.lines() } }
+        _ => if plain { Paper { text: r.text } } else { Paper { text: r.text, html: r.html, rtf: r.rtf } }
+    }
+}
+
+pub fn touch(id: i64, at: i64) needs { sql.Db } fails { sql.Error } {
+    let _ = sql"UPDATE clips SET at = $at WHERE id = $id".exec()?
+}
+
+pub fn set_pinned(id: i64, pinned: bool) needs { sql.Db } fails { sql.Error } {
+    let _ = sql"UPDATE clips SET pinned = $pinned WHERE id = $id".exec()?
+}
+
+pub fn delete(dir: str, id: i64) needs { sql.Db, std.sys.Fs } fails { sql.Error, std.sys.IoError } {
+    let gone = sql"DELETE FROM clips WHERE id = $id RETURNING image".returning_opt<Picture>()?
+    if gone is .Some(g) { remove_image(dir, g.image)? }
+}
+
+priv fn remove_image(dir: str, name: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if name.is_empty() { return }
+    for path in [image_path(dir, name), thumb_path(dir, name), preview_path(dir, name)] {
+        if std.sys.Fs.exists(path)? { std.sys.Fs.remove(path)? }
+    }
+}
+
+/// Drops the clips older than a month, except the pinned ones, and the images nothing points to.
+/// Returns how many clips went.
+pub fn prune(dir: str, now: i64) -> i64 needs { sql.Db, std.sys.Fs } fails { sql.Error, std.sys.IoError } {
+    let limit = now - KEEP_SECS
+    let gone = sql"DELETE FROM clips WHERE pinned = 0 AND at < $limit".exec()?
+    let kept = Set.new<str>()
+    for p in sql"SELECT image FROM clips WHERE image != ''".query_as<Picture>()? { kept.insert(p.image.clone()) }
+    for f in std.sys.Fs.list(images_dir(dir))? {
+        let name = f.name[0..f.name.find(".") ?? f.name.len()]
+        if !kept.contains(name) { std.sys.Fs.remove("${images_dir(dir)}/${f.name}")? }
+    }
+    gone
+}
