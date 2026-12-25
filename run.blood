@@ -16,8 +16,10 @@ priv fn spec(s: State) -> ui.app.WindowSpec {
     }
 }
 
+/// Frost alone: over it the panel keeps the brightness of what is behind. Regular glass evens it out
+/// to one grey, and clear glass leaves the text behind sharp enough to read.
 priv fn glass(dark: bool) -> ui.GlassKnobs {
-    ui.GlassKnobs { appearance: if dark { .Dark } else { .Light }, ..ui.GlassKnobs.glass(.Regular, 22.0) }
+    ui.GlassKnobs { appearance: if dark { .Dark } else { .Light }, frost_opacity: 1.0, corner_radius: 22.0, ..ui.GlassKnobs.off() }
 }
 
 /// The panel's place on the display that has the pointer.

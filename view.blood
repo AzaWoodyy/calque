@@ -25,8 +25,11 @@ pub struct Ink {
     pub menu: ui.Color
     /// Under the selected clip: lighter than a veil, for it covers much more.
     pub card: ui.Color
-    /// A veil over the glass, which keeps the text readable on any wallpaper.
+    /// A veil over the frost, which keeps the text readable on any wallpaper. Always a grey: any
+    /// other color tints the whole panel. The light one looks like white at 40 %; real white burns.
     pub sheet: ui.Color
+    /// The edge of the panel, which frost does not draw.
+    pub rim: ui.Color
 }
 
 pub fn Ink.of(dark: bool) -> Ink {
@@ -35,14 +38,14 @@ pub fn Ink.of(dark: bool) -> Ink {
             text: ui.Color.srgb(255, 255, 255, 0.95), soft: ui.Color.srgb(255, 255, 255, 0.64)
             faint: ui.Color.srgb(255, 255, 255, 0.46), line: ui.Color.srgb(255, 255, 255, 0.035)
             veil: ui.Color.srgb(255, 255, 255, 0.035), chosen: ui.Color.srgb(255, 255, 255, 0.065)
-            accent: ui.Color.srgb(122, 184, 255, 1.0), sheet: ui.Color.srgb(18, 19, 24, 0.58), menu: ui.Color.srgb(44, 45, 54, 1.0), card: ui.Color.srgb(255, 255, 255, 0.010)
+            accent: ui.Color.srgb(122, 184, 255, 1.0), sheet: ui.Color.srgb(0, 0, 0, 0.54), menu: ui.Color.srgb(44, 44, 44, 1.0), rim: ui.Color.srgb(255, 255, 255, 0.05), card: ui.Color.srgb(255, 255, 255, 0.010)
         }
     } else {
         Ink {
-            text: ui.Color.srgb(12, 13, 18, 0.95), soft: ui.Color.srgb(12, 13, 18, 0.80)
-            faint: ui.Color.srgb(12, 13, 18, 0.70), line: ui.Color.srgb(0, 0, 0, 0.22)
+            text: ui.Color.srgb(0, 0, 0, 0.92), soft: ui.Color.srgb(0, 0, 0, 0.78)
+            faint: ui.Color.srgb(0, 0, 0, 0.68), line: ui.Color.srgb(0, 0, 0, 0.22)
             veil: ui.Color.srgb(0, 0, 0, 0.12), chosen: ui.Color.srgb(0, 0, 0, 0.24)
-            accent: ui.Color.srgb(0, 92, 200, 1.0), sheet: ui.Color.srgb(250, 250, 253, 0.16), menu: ui.Color.srgb(248, 248, 251, 1.0), card: ui.Color.srgb(0, 0, 0, 0.06)
+            accent: ui.Color.srgb(0, 92, 200, 1.0), sheet: ui.Color.srgb(156, 156, 156, 0.40), menu: ui.Color.srgb(249, 249, 249, 1.0), rim: ui.Color.srgb(0, 0, 0, 0.10), card: ui.Color.srgb(0, 0, 0, 0.06)
         }
     }
 }
@@ -84,7 +87,7 @@ priv fn cut(mut v: ui.View<Msg>, s: str, f: ui.Font, w: f32) -> str {
 
 pub fn draw(s: State, pics: Pictures, mut v: ui.View<Msg>) {
     let k = Ink.of(s.dark)
-    let sheet = v.style(ui.Style { bg: .Some(k.sheet), radius: 22.0, clip_children: true })
+    let sheet = v.style(ui.Style { bg: .Some(k.sheet), border: .Some(k.rim), radius: 22.0, clip_children: true })
     v.stack("root", ui.Box { h: .Fill, style: sheet }) { mut v =>
         v.key(ui.KeyIn.Hotkey { id: HOTKEY }, ui.Mods {}, .Toggle)
         if s.visible || s.opening {
