@@ -3,11 +3,10 @@ namespace presse
 
 pub const PANEL_W: f32 = 780.0
 pub const PANEL_H: f32 = 520.0
-pub const TOP_H: f32 = 98.0
-pub const FOOT_H: f32 = 40.0
-pub const LIST_H: f32 = PANEL_H - TOP_H - FOOT_H
-pub const HEAD_H: f32 = 28.0
-pub const CLIP_H: f32 = 46.0
+pub const TOP_H: f32 = 58.0
+pub const LIST_H: f32 = PANEL_H - TOP_H - 12.0
+pub const HEAD_H: f32 = 32.0
+pub const CLIP_H: f32 = 36.0
 
 /// How long the app in front needs to take the keyboard back before we press ⌘V.
 const PASTE_DELAY: i64 = 90
@@ -31,6 +30,8 @@ pub enum Msg {
     /// A click beside the controls.
     Refocus
     Search(str)
+    /// Opens or closes the menu of filters.
+    Menu
     Filter(Option<Kind>)
     /// Goes through the filters, forward or back.
     Turn(i64)
@@ -56,6 +57,7 @@ pub struct State {
     pub today: i64 = 0
     pub query: str = ""
     pub filter: Option<Kind> = .None
+    pub menu: bool = false
     /// The id of the selected clip; 0 when the list is empty.
     pub selected: i64 = 0
     pub visible: bool = false
@@ -77,6 +79,13 @@ pub fn State.new(dir: str) -> State { State { dir: dir.clone() } }
 pub fn State.index_of(s: State, id: i64) -> Option<u64> {
     for i in 0..s.items.len() { if s.items[i].id == id { return .Some(i) } }
     .None
+}
+
+/// How many clips a filter shows.
+pub fn State.count(s: State, f: Option<Kind>) -> u64 {
+    let n: u64 = 0
+    for it in s.items { if f is .None || f == .Some(it.kind) { n += 1 } }
+    n
 }
 
 pub fn State.current(s: State) -> Option<u64> { s.index_of(s.selected) }
@@ -228,10 +237,11 @@ priv fn State.hide(mut s: State) {
     s.visible = false
     s.opening = false
     s.focused = false
+    s.menu = false
 }
 
 /// The field that takes the typing.
-pub fn search_id() -> ui.Id { ui.key("root").child("top").child("bar").child("search") }
+pub fn search_id() -> ui.Id { ui.key("root").child("page").child("top").child("search") }
 
 priv fn State.act(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Board, Desk, sql.Db, std.sys.Fs, std.sys.Clock } fails { sql.Error, std.sys.IoError, image.Error } {
     match move msg {
@@ -255,26 +265,33 @@ priv fn State.act(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { B
             cmds.focus(search_id())
         }
         .Hide => {
-            // Esc first clears the search, like the system's own fields.
-            if s.query.is_empty() { s.hide() } else { s.query = ""; s.arrange(); s.select_first() }
+            // Esc first closes the menu, then clears the search, like the system's own fields.
+            if s.menu { s.menu = false } else if s.query.is_empty() { s.hide() } else { s.query = ""; s.arrange(); s.select_first() }
         }
         .Focus(on) => {
             if s.focused && !on { s.hide() } else { s.focused = on }
         }
         .Refocus => cmds.focus(search_id())
+        .Menu => {
+            cmds.focus(search_id())
+            s.menu = !s.menu
+        }
         .Search(q) => {
+            s.menu = false
             s.query = q
             s.arrange()
             s.select_first()
         }
         .Filter(k) => {
             cmds.focus(search_id())
+            s.menu = false
             s.filter = k
             s.arrange()
             s.select_first()
         }
         .Turn(by) => s.turn(by)
-        .Move(by) => s.step(by)
+        // In the menu, the arrows go through the filters and Enter keeps the one shown.
+        .Move(by) => if s.menu { s.turn(if by < 0 { -1 } else { 1 }) } else { s.step(by) }
         // A click takes the focus: the field takes it back, since it holds the panel's keys.
         .Click(id) => {
             cmds.focus(search_id())
@@ -282,6 +299,7 @@ priv fn State.act(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { B
         }
         .Scroll(dy) => { let _ = s.list.scroll_by(dy) }
         .Paste { plain } => {
+            if s.menu { s.menu = false; return }
             if !s.take(plain)? { return }
             s.hide()
             if s.trusted || Desk.trusted(false) {

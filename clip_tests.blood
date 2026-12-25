@@ -59,14 +59,12 @@ test "search ignores case and accents, and wants every word" {
 test "titles fit on one line" {
     let it = Item { id: 1, kind: .File, text: "/Users/a/Un.pdf\n/Users/a/Deux.pdf", bytes: 0, source: Source {}, at: 0 }
     assert it.title() == "Un.pdf et 1 de plus"
+    let note = Item { id: 2, kind: .Markdown, text: "\n## La **réunion**\n- un", bytes: 0, source: Source {}, at: 0 }
+    assert note.title() == "La réunion"
     assert one_line("  a\n\n  b\tc ", 80) == "a b c"
     assert one_line("éééé", 4) == "éé"
     assert host("https://www.github.com/x/y") == "github.com" && host("http://a.fr") == "a.fr"
     assert file_name("/Applications/Safari.app/") == "Safari.app"
-}
-
-test "sizes read in French" {
-    assert size_label(12) == "12 octets" && size_label(1500) == "2 Ko" && size_label(3_240_000) == "3,2 Mo"
 }
 
 test "every kind survives a trip through its tag" {

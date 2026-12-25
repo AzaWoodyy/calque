@@ -3,7 +3,7 @@
 ///
 /// `-` in place of the picture leaves the panel open.
 ///
-///     presse-demo SHOT.png [light] [untrusted] [empty] [select KIND] [search WORDS]
+///     presse-demo SHOT.png [light] [untrusted] [empty] [menu] [select KIND] [search WORDS]
 namespace presse.demo
 
 const SAFARI: (str, str) = ("Safari", "/Applications/Safari.app")
@@ -70,7 +70,7 @@ pub fn main() -> u8 fails { sql.Error } {
         let args: Vec<str> = []
         let i: u64 = 0
         while std.sys.Env.arg(i) is .Some(a) { args.push(a); i += 1 }
-        if args.is_empty() { std.sys.Stdio.eprintln("usage: presse-demo SHOT.png [light] [untrusted] [empty] [select KIND] [search WORDS]"); return 2 }
+        if args.is_empty() { std.sys.Stdio.eprintln("usage: presse-demo SHOT.png [light] [untrusted] [empty] [menu] [select KIND] [search WORDS]"); return 2 }
         try {
             let dir = std.r#test.TempDir.with_prefix("presse-demo")?
             defer std.r#test.TempDir.close(move dir)?
@@ -87,6 +87,7 @@ pub fn main() -> u8 fails { sql.Error } {
                     "empty" => empty = true
                     "select" => kind = next
                     "search" => script.push(.Search(next))
+                    "menu" => script.push(.Menu)
                     _ => ()
                 }
             }

@@ -8,9 +8,9 @@ A clipboard history for macOS, written entirely in [Blood](https://github.com/an
 |---|---|
 | ⏎ | Paste (⇧⏎ without formatting, ⌘⏎ copy only) |
 | ↑ ↓, ⌘↑ ⌘↓ | Move, first and last clip |
-| Tab, ⇧Tab | Next and previous filter |
+| Tab, ⇧Tab | Next and previous filter; typing "images" or "liens" filters too |
 | ⌘P, ⌘O, ⌘⌫ | Pin, open, delete |
-| Esc | Clear the search, then close |
+| Esc | Close the menu, clear the search, then close |
 
 Passwords that an app marks as concealed or transient are never stored. Everything stays on the Mac, in `~/Library/Application Support/Presse`.
 
