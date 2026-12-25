@@ -10,6 +10,10 @@ const APP: str = "dist/Calque.app"
 const INSTALLED: str = "/Applications/Calque.app"
 const ID: str = "com.azawoodyy.calque"
 
+/// A certificate of this name in the keychain signs the app, so that macOS knows the next build for
+/// the same app and keeps its permissions. Without it the app is signed ad hoc.
+const SIGNER: str = "Calque Local Signing"
+
 const INFO: str = r###"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
@@ -46,6 +50,19 @@ priv fn sh(name: str, args: [str]) needs { std.sys.Process } fails { std.sys.IoE
     for a in args { std.sys.arg(mut cmd, a) }
     let out = std.sys.Process.run_status(cmd)?
     if !(out.status is .Code { code: 0 }) { fail Failed { what: "$name ${std.text.join(args.to_vec(), " ")}" } }
+}
+
+/// What a program prints; empty when it fails.
+priv fn told(name: str, args: [str]) -> str needs { std.sys.Process } fails { std.sys.IoError } {
+    let cmd = std.sys.command(name)
+    for a in args { std.sys.arg(mut cmd, a) }
+    let out = std.sys.Process.run_status(cmd)?
+    if out.status is .Code { code: 0 } { out.stdout } else { "" }
+}
+
+/// What an app must be for macOS to give it the permissions of this one; empty without an app.
+priv fn identity(app: str) -> str needs { std.sys.Process } fails { std.sys.IoError } {
+    told("codesign", ["-d", "-r-", app.clone()])?
 }
 
 // ---- The icon ----
@@ -124,7 +141,19 @@ priv fn make() needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, im
     sh("cp", ["calque", "$APP/Contents/MacOS/Calque"])?
     sh("cp", ["-R", "fonts", "$APP/Contents/Resources/Fonts"])?
     make_icon()?
-    sh("codesign", ["--force", "--sign", "-", "--identifier", ID, APP])?
+    let signer = if told("security", ["find-certificate", "-c", SIGNER])?.is_empty() { "-" } else { SIGNER }
+    sh("codesign", ["--force", "--sign", signer, "--identifier", ID, APP])?
+}
+
+/// macOS ties the permission to press keys in other apps to the signature, and an ad hoc one is new
+/// at each build. The old entry would stay ticked in the settings and do nothing, and keep macOS
+/// from asking again.
+priv fn forget_permissions() needs { std.sys.Process, std.sys.Stdio } {
+    for service in ["Accessibility", "PostEvent"] {
+        try { sh("tccutil", ["reset", service.clone(), ID])? } catch {
+            _ => std.sys.Stdio.eprintln("could not clear the $service permission: if pasting does nothing, remove Calque from the Accessibility list by hand")
+        }
+    }
 }
 
 /// Replaces the installed app and starts it. The history stays where it is.
@@ -134,15 +163,10 @@ priv fn install(home: str, uid: str) needs { std.sys.Fs, std.sys.Process, std.sy
         Failed { .. } => std.sys.Stdio.eprintln("$ID was not running")
         _ => ?
     }
+    let same = identity(INSTALLED)? == identity(APP)?
     if std.sys.Fs.exists(INSTALLED)? { std.sys.Fs.remove_tree(INSTALLED)? }
     sh("cp", ["-R", APP, INSTALLED])?
-    // macOS ties the permission to press keys in other apps to the exact build. The old entry would stay ticked in
-    // the settings and do nothing, and keep macOS from asking again.
-    for service in ["Accessibility", "PostEvent"] {
-        try { sh("tccutil", ["reset", service.clone(), ID])? } catch {
-            _ => std.sys.Stdio.eprintln("could not clear the $service permission: if pasting does nothing, remove Calque from the Accessibility list by hand")
-        }
-    }
+    if !same { forget_permissions() }
     std.sys.Fs.make_dir_all("$home/Library/LaunchAgents")?
     std.sys.Fs.write(agent, std.bytes.of_str(AGENT))?
     sh("launchctl", ["bootstrap", "gui/$uid", agent])?
