@@ -65,6 +65,7 @@ pub struct State {
     pub focused: bool = false
     pub origin: Option<ui.app.Point> = .None
     pub dark: bool = true
+    pub lang: Lang = .English
     pub trusted: bool = false
     pub asked: bool = false
     /// macOS shows its request to send keys at most once per run.
@@ -283,6 +284,7 @@ priv fn State.act(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { B
             s.note = ""
             s.trusted = Desk.trusted(false)
             s.dark = Desk.dark()
+            s.lang = Desk.language()
             s.reload()?
             s.fetch_icons()
             s.select_latest()
@@ -385,8 +387,8 @@ priv fn State.act(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { B
 /// Handles one message. A failure never stops the app: it is told at the bottom of the panel.
 pub fn State.update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Board, Desk, sql.Db, std.sys.Fs, std.sys.Clock } {
     try { s.act(move msg, mut cmds)? } catch {
-        std.sys.IoError { path, .. } => s.note = "Lecture ou écriture impossible : $path"
-        image.Error.Malformed | image.Error.Unsupported | image.Error.PixelLimit { .. } => s.note = "Cette image n’a pas pu être lue."
-        _ => s.note = "L’historique n’a pas pu être lu."
+        std.sys.IoError { path, .. } => s.note = "${s.lang.say("Lecture ou écriture impossible :", "Could not read or write:")} $path"
+        image.Error.Malformed | image.Error.Unsupported | image.Error.PixelLimit { .. } => s.note = s.lang.say("Cette image n’a pas pu être lue.", "This image could not be read.")
+        _ => s.note = s.lang.say("L’historique n’a pas pu être lu.", "The history could not be read.")
     }
 }

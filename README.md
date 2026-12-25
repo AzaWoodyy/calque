@@ -6,13 +6,13 @@ A clipboard history for macOS, written entirely in [Blood](https://github.com/an
 
 ![The panel, with sample clips](docs/panel.png)
 
-The interface is in French only for now.
+The interface is in French on a Mac in French, and in English on any other.
 
 | Key | Action |
 |---|---|
 | ⏎ | Paste (⇧⏎ without formatting, ⌘⏎ copy only) |
 | ↑ ↓, ⌘↑ ⌘↓ | Move, first and last clip |
-| Tab, ⇧Tab | Next and previous filter; typing "images" or "liens" filters too |
+| Tab, ⇧Tab | Next and previous filter; typing "images" or "links" filters too |
 | ⌘P, ⌘O, ⌘⌫ | Pin, open, delete |
 | Esc | Close the menu, clear the search, then close |
 

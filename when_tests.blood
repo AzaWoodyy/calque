@@ -25,9 +25,16 @@ test "a clock set back never hides a clip" {
     assert group_of(day(2026, 12, 26), day(2026, 12, 25)) == .Today
 }
 
-test "moments are written in French" {
+test "moments are written in French or in English" {
     let today = day(2026, 12, 25)
-    assert Moment { day: today, hour: 9, minute: 5 }.label(today) == "09:05"
-    assert Moment { day: today - 1, hour: 14, minute: 32 }.label(today) == "hier 14:32"
-    assert Moment { day: day(2026, 12, 3), hour: 14, minute: 32 }.label(today) == "3 déc. 14:32"
+    assert Moment { day: today, hour: 9, minute: 5 }.label(today, .French) == "09:05"
+    let yesterday = Moment { day: today - 1, hour: 14, minute: 32 }
+    assert yesterday.label(today, .French) == "hier 14:32" && yesterday.label(today, .English) == "yesterday 14:32"
+    let before = Moment { day: day(2026, 12, 3), hour: 14, minute: 32 }
+    assert before.label(today, .French) == "3 déc. 14:32" && before.label(today, .English) == "3 Dec 14:32"
+}
+
+test "a Mac in French is served in French, any other in English" {
+    assert Lang.of("fr") == .French && Lang.of("fr-CA") == .French
+    assert Lang.of("en-GB") == .English && Lang.of("fro") == .English && Lang.of("") == .English
 }

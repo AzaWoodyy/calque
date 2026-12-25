@@ -1,0 +1,15 @@
+/// The two languages of the interface.
+namespace calque
+
+@derive(Copy, Eq, Show)
+pub enum Lang { French, English }
+
+/// French for a Mac in French, English for any other. `code` is like "fr", "fr-CA" or "en-GB".
+pub fn Lang.of(code: str) -> Lang {
+    if code == "fr" || code.starts_with("fr-") { .French } else { .English }
+}
+
+/// The one of two texts to show.
+pub fn Lang.say(l: Lang, french: str, english: str) -> str {
+    match l { .French => french.clone(), .English => english.clone() }
+}

@@ -7,6 +7,7 @@ pub struct FakeState {
     pub secret: bool = false
     pub trusted: bool = true
     pub dark: bool = true
+    pub lang: Lang = .French
     pub front: Source = Source {}
     pub asked: i64 = 0
     pub pastes: i64 = 0
@@ -23,6 +24,7 @@ pub service Fake {
     fn clear(secret: bool)
     fn set_trusted(on: bool)
     fn set_dark(on: bool)
+    fn set_language(l: Lang)
     fn on_board() -> Option<Paper>
     fn asked() -> i64
     fn pastes() -> i64
@@ -65,6 +67,7 @@ pub layer FakeMac: Board, Desk, Fake {
         }
     }
     fn dark() -> bool { std.sync.Shared.with_mutex<FakeState, bool>(state) { mut f => f.dark } }
+    fn language() -> Lang { std.sync.Shared.with_mutex<FakeState, Lang>(state) { mut f => f.lang } }
     fn open_link(url: str) -> bool {
         std.sync.Shared.with_mutex<FakeState, bool>(state) { mut f => f.opened.push(url.clone()); true }
     }
@@ -93,6 +96,7 @@ pub layer FakeMac: Board, Desk, Fake {
     }
     fn set_trusted(on: bool) { std.sync.Shared.with_mutex<FakeState, ()>(state) { mut f => f.trusted = on } }
     fn set_dark(on: bool) { std.sync.Shared.with_mutex<FakeState, ()>(state) { mut f => f.dark = on } }
+    fn set_language(l: Lang) { std.sync.Shared.with_mutex<FakeState, ()>(state) { mut f => f.lang = l } }
     fn on_board() -> Option<Paper> { std.sync.Shared.with_mutex<FakeState, Option<Paper>>(state) { mut f => f.paper.clone() } }
     fn asked() -> i64 { std.sync.Shared.with_mutex<FakeState, i64>(state) { mut f => f.asked } }
     fn pastes() -> i64 { std.sync.Shared.with_mutex<FakeState, i64>(state) { mut f => f.pastes } }

@@ -124,13 +124,13 @@ priv fn top(s: State, k: Ink, mut v: ui.View<Msg>) {
         // The hint takes the field's color, so an empty field is drawn softer.
         let color = if s.query.is_empty() { k.faint } else { k.text }
         let st = v.style(ui.Style { color: .Some(color), caret_ink: .Some(k.accent), bg: .Some(ui.Color.clear()), border: .Some(ui.Color.clear()), font: font(19.0) })
-        v.field("search", "Rechercher", s.query, ui.FieldSpec { h: .Fixed(34.0), style: st }) { move q => .Search(q) }
+        v.field("search", s.lang.say("Rechercher", "Search"), s.query, ui.FieldSpec { h: .Fixed(34.0), style: st }) { move q => .Search(q) }
         for b in keys() { v.on_key(b.key, b.mods, b.msg.clone()) }
         // Its width never changes, so choosing a filter moves nothing.
         let on = s.menu || s.filter is .Some(_)
         let style = v.style(ui.Style { radius: 9.0, corners: .Squircle, pad: ui.Insets.xy(10.0, 0.0), hover_bg: .Some(k.chosen), bg: .Some(if on { k.chosen } else { ui.Color.clear() }) })
         v.row("filter", ui.Box { w: .Fixed(FILTER_W), h: .Fixed(30.0), align: .Center, style }) { mut v =>
-            v.text("name", filter_name(s.filter), ink(mut v, k.text, font(13.0)))
+            v.text("name", filter_name(s.filter, s.lang), ink(mut v, k.text, font(13.0)))
             v.space()
             v.system_symbol("arrow", "chevron.down", 12.0, 10.0, 1, .Color { color: k.soft })
         }
@@ -138,7 +138,7 @@ priv fn top(s: State, k: Ink, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn filter_name(f: Option<Kind>) -> str { if f is .Some(k) { k.title() } else { "Tout" } }
+priv fn filter_name(f: Option<Kind>, l: Lang) -> str { if f is .Some(k) { k.title(l) } else { l.say("Tout", "All") } }
 
 /// The menu of filters, under its button. A click beside it closes it.
 priv fn filters(s: State, k: Ink, mut v: ui.View<Msg>) {
@@ -170,7 +170,7 @@ priv fn filter_row(s: State, key: str, f: Option<Kind>, k: Ink, mut v: ui.View<M
     let on = s.filter == f
     let style = v.style(ui.Style { radius: 7.0, corners: .Squircle, pad: ui.Insets.xy(9.0, 0.0), hover_bg: .Some(k.chosen), bg: .Some(if on { k.chosen } else { ui.Color.clear() }) })
     v.row(key, ui.Box { h: .Fixed(29.0), align: .Center, style }) { mut v =>
-        v.text("name", filter_name(f), ink(mut v, k.text, font(13.0)))
+        v.text("name", filter_name(f, s.lang), ink(mut v, k.text, font(13.0)))
         v.space()
         v.text("count", "${s.count(f)}", ink(mut v, k.soft, font(12.0)))
     }
@@ -208,7 +208,7 @@ pub fn keys() -> Vec<Bind> {
 /// In place of the list and the card when there is no clip to show.
 priv fn nothing(s: State, k: Ink, mut v: ui.View<Msg>) {
     v.col("nothing", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 6.0, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: TOP_H } }) { mut v =>
-        let (title, hint) = if s.items.is_empty() { ("Rien pour l’instant", "Copie quelque chose, ça arrive ici.") } else { ("Aucun résultat", "Essaie un autre mot ou un autre filtre.") }
+        let (title, hint) = if s.items.is_empty() { (s.lang.say("Rien pour l’instant", "Nothing yet"), s.lang.say("Copie quelque chose, ça arrive ici.", "Copy something and it shows up here.")) } else { (s.lang.say("Aucun résultat", "No results"), s.lang.say("Essaie un autre mot ou un autre filtre.", "Try another word or another filter.")) }
         v.text("title", title, ink(mut v, k.text, ui.Font.sized(14.0, MEDIUM)))
         v.text("hint", hint, ink(mut v, k.soft, font(12.5)))
         if s.items.is_empty() || !s.note.is_empty() { notice(s, k, mut v) }
@@ -233,7 +233,7 @@ priv fn list_line(s: State, pics: Pictures, k: Ink, i: u64, mut v: ui.View<Msg>)
     match s.lines[i] {
         .Head(g) => {
             v.row_at("head", i, ui.Box { h: .Fixed(HEAD_H), align: .Center, pad: ui.Insets { left: SIDE + 4.0, top: 4.0, right: SIDE, bottom: 0.0 } }) { mut v =>
-                v.text("t", g.title(), ink(mut v, k.soft, ui.Font.sized(11.5, SEMIBOLD)))
+                v.text("t", g.title(s.lang), ink(mut v, k.soft, ui.Font.sized(11.5, SEMIBOLD)))
             }
         }
         .Clip(at) => clip_line(s, pics, k, at, i, mut v)
@@ -251,7 +251,7 @@ priv fn clip_line(s: State, pics: Pictures, k: Ink, at: u64, i: u64, mut v: ui.V
         v.row("body", ui.Box { h: .Fill, gap: 9.0, align: .Center, pad: ui.Insets.xy(9.0, 0.0), style: body }) { mut v =>
             badge(it, pics, k, mut v)
             let f = if it.kind == .Code || it.kind == .Command { ui.Font.sized(12.5, ui.FACE_MONO) } else { font(13.5) }
-            let title = cut(mut v, it.title(), f, LIST_W - 16.0 - 18.0 - BADGE - 9.0)
+            let title = cut(mut v, it.title(s.lang), f, LIST_W - 16.0 - 18.0 - BADGE - 9.0)
             v.text("title", title, ink(mut v, k.text, f))
         }
         v.on_click(.Click(it.id))
@@ -311,14 +311,14 @@ priv fn detail(s: State, pics: Pictures, k: Ink, mut v: ui.View<Msg>) {
         let card = v.style(ui.Style { bg: .Some(k.card), radius: 13.0, corners: .Squircle, clip_children: true })
         v.col("card", ui.Box { h: .Fill, style: card }) { mut v =>
             // Keyed by clip, so each one starts at its top.
-            v.scroll("clip${it.id}", ui.Box { h: .Fill, pad: ui.Insets.all(PAD), gap: 12.0 }) { mut v => content(it, pics, k, mut v) }
+            v.scroll("clip${it.id}", ui.Box { h: .Fill, pad: ui.Insets.all(PAD), gap: 12.0 }) { mut v => content(it, pics, s.lang, k, mut v) }
             notice(s, k, mut v)
             foot(s, at, k, mut v)
         }
     }
 }
 
-priv fn content(it: Item, pics: Pictures, k: Ink, mut v: ui.View<Msg>) {
+priv fn content(it: Item, pics: Pictures, l: Lang, k: Ink, mut v: ui.View<Msg>) {
     match it.kind {
         .Color => swatch(it, k, mut v)
         .Image => picture(it, pics, k, mut v)
@@ -326,7 +326,7 @@ priv fn content(it: Item, pics: Pictures, k: Ink, mut v: ui.View<Msg>) {
         .Link => {
             v.text("host", host(link_of(it.text)), ink(mut v, k.text, ui.Font.sized(20.0, SEMIBOLD)))
             v.text_box("url", it.text.trim(), .Fill, .Hug, ink(mut v, k.accent, font(13.5)))
-            button(mut v, "open", "", "Ouvrir le lien", "⌘O", .Open, k, k.chosen)
+            button(mut v, "open", "", l.say("Ouvrir le lien", "Open link"), "⌘O", .Open, k, k.chosen)
         }
         .Markdown => markdown(head(it.text, PREVIEW_BYTES), k, mut v)
         .Code | .Command => v.text_box("code", head(it.text, PREVIEW_BYTES), .Fill, .Hug, ink(mut v, k.text, ui.Font { line_height: 19.0, ..ui.Font.sized(12.5, ui.FACE_MONO) }))
@@ -406,9 +406,9 @@ priv fn notice(s: State, k: Ink, mut v: ui.View<Msg>) {
     if s.note.is_empty() && s.trusted { return }
     v.row("notice", ui.Box { w: .Hug, h: .Fixed(38.0), align: .Center, pad: ui.Insets.xy(PAD - 4.0, 0.0) }) { mut v =>
         if s.note.is_empty() {
-            v.text("why", "La touche Entrée copie sans coller.", ink(mut v, k.soft, font(12.5)))
+            v.text("why", s.lang.say("La touche Entrée copie sans coller.", "Enter copies without pasting."), ink(mut v, k.soft, font(12.5)))
             v.rect("gap", ui.Box { w: .Fixed(10.0) })
-            button(mut v, "trust", "", "Autoriser Calque à coller…", "", .AskTrust, k, k.chosen)
+            button(mut v, "trust", "", s.lang.say("Autoriser Calque à coller…", "Let Calque paste…"), "", .AskTrust, k, k.chosen)
         } else {
             v.text("note", cut(mut v, s.note, font(12.5), DETAIL_W - PAD * 2.0), ink(mut v, k.text, font(12.5)))
         }
@@ -426,14 +426,14 @@ priv fn foot(s: State, at: u64, k: Ink, mut v: ui.View<Msg>) {
         let parts: Vec<str> = []
         if !it.source.name.is_empty() { parts.push(it.source.name.clone()) }
         if !it.page.is_empty() { parts.push(host(it.page)) }
-        parts.push(s.moments[at].label(s.today))
-        if it.copies > 1 { parts.push("${it.copies} fois") }
+        parts.push(s.moments[at].label(s.today, s.lang))
+        if it.copies > 1 { parts.push("${it.copies} ${s.lang.say("fois", "times")}") }
         let shown = cut(mut v, std.text.join(parts, " · "), font(12.0), FACTS_W)
         v.text("facts", shown, ink(mut v, k.soft, font(12.0)))
         v.space()
         button(mut v, "delete", "trash", "", "⌘⌫", .Delete, k, ui.Color.clear())
         button(mut v, "pin", if it.pinned { "pin.fill" } else { "pin" }, "", "⌘P", .Pin, k, ui.Color.clear())
-        button(mut v, "paste", "", if s.trusted { "Coller" } else { "Copier" }, "⏎", .Paste { plain: false }, k, ui.Color.clear())
+        button(mut v, "paste", "", if s.trusted { s.lang.say("Coller", "Paste") } else { s.lang.say("Copier", "Copy") }, "⏎", .Paste { plain: false }, k, ui.Color.clear())
     }
 }
 

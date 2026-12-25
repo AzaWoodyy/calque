@@ -142,6 +142,18 @@ test "a paste is dropped when the panel is opened again first, or without the pe
     }
 }
 
+test "the panel takes the language of the Mac each time it opens" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, FakeMac, sql.sqlite.Memory } {
+        let s = fresh()?
+        open(mut s)
+        assert s.lang == .French
+        let _ = tell(mut s, .Hide)
+        Fake.set_language(.English)
+        open(mut s)
+        assert s.lang == .English
+    }
+}
+
 test "asking for the permission leaves the screen to the request of macOS" {
     provide { std.sys.MemFs, std.sys.Clock.Test, FakeMac, sql.sqlite.Memory } {
         let s = fresh()?

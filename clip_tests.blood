@@ -51,6 +51,7 @@ test "search ignores case and accents, and wants every word" {
     let it = Item { id: 1, kind: .Text, text: "Épingle à NOURRICE", bytes: 1, source, at: 0, haystack: haystack(.Text, "Épingle à NOURRICE", source, "") }
     assert it.matches(fold("epingle"))
     assert it.matches(fold("nourrice safari"))
+    assert it.matches("textes") && it.matches("texts")
     assert it.matches("")
     assert !it.matches(fold("epingle chrome"))
     assert fold("ÀÉÎÕÜ Ç ×÷ 日本") == "aeiou c ×÷ 日本"
@@ -58,11 +59,11 @@ test "search ignores case and accents, and wants every word" {
 
 test "titles fit on one line" {
     let it = Item { id: 1, kind: .File, text: "/Users/a/Un.pdf\n/Users/a/Deux.pdf", bytes: 0, source: Source {}, at: 0 }
-    assert it.title() == "Un.pdf et 1 de plus"
+    assert it.title(.French) == "Un.pdf et 1 de plus" && it.title(.English) == "Un.pdf and 1 more"
     let note = Item { id: 2, kind: .Markdown, text: "\n## La **réunion**\n- un", bytes: 0, source: Source {}, at: 0 }
-    assert note.title() == "La réunion"
+    assert note.title(.French) == "La réunion"
     let todo = Item { id: 3, kind: .Markdown, text: "---\n- [ ] Fermer issue #12", bytes: 0, source: Source {}, at: 0 }
-    assert todo.title() == "Fermer issue #12"
+    assert todo.title(.French) == "Fermer issue #12"
     assert one_line("  a\n\n  b\tc ", 80) == "a b c"
     assert one_line("éééé", 4) == "éé"
     assert host("https://www.github.com/x/y") == "github.com" && host("http://a.fr") == "a.fr"

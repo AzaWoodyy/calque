@@ -72,6 +72,7 @@ Package {
             "NSUserDefaults",
             "standardUserDefaults",
             "stringForKey:",
+            "stringArrayForKey:",
             "AXIsProcessTrustedWithOptions",
             "CGPreflightPostEventAccess",
             "CGRequestPostEventAccess",

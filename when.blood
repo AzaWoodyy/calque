@@ -4,14 +4,14 @@ namespace calque
 @derive(Copy, Eq, Show)
 pub enum Group { Pinned, Today, Yesterday, Week, Month, LastMonth }
 
-pub fn Group.title(g: Group) -> str {
+pub fn Group.title(g: Group, l: Lang) -> str {
     match g {
-        .Pinned => "Épinglés"
-        .Today => "Aujourd’hui"
-        .Yesterday => "Hier"
-        .Week => "Cette semaine"
-        .Month => "Ce mois-ci"
-        .LastMonth => "Le mois dernier"
+        .Pinned => l.say("Épinglés", "Pinned")
+        .Today => l.say("Aujourd’hui", "Today")
+        .Yesterday => l.say("Hier", "Yesterday")
+        .Week => l.say("Cette semaine", "This week")
+        .Month => l.say("Ce mois-ci", "This month")
+        .LastMonth => l.say("Le mois dernier", "Last month")
     }
 }
 
@@ -35,8 +35,9 @@ pub fn group_of(day: i64, today: i64) -> Group {
     if d.year == t.year && d.month == t.month { .Month } else { .LastMonth }
 }
 
-const MONTHS: [str; 12] = [
-    "janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc.",
+const MONTHS: [(str, str); 12] = [
+    ("janv.", "Jan"), ("févr.", "Feb"), ("mars", "Mar"), ("avr.", "Apr"), ("mai", "May"), ("juin", "Jun"),
+    ("juil.", "Jul"), ("août", "Aug"), ("sept.", "Sep"), ("oct.", "Oct"), ("nov.", "Nov"), ("déc.", "Dec"),
 ]
 
 /// A local day and time of day, enough to group and to print.
@@ -52,11 +53,12 @@ pub fn moment(ms: i64) -> Moment needs { std.sys.Clock } {
 
 priv fn two(n: u8) -> str { if n < 10 { "0$n" } else { "$n" } }
 
-/// "14:32" today, "hier 14:32", else "3 déc. 14:32".
-pub fn Moment.label(m: Moment, today: i64) -> str {
+/// "14:32" today, "yesterday 14:32", else "3 Dec 14:32".
+pub fn Moment.label(m: Moment, today: i64, l: Lang) -> str {
     let clock = "${two(m.hour)}:${two(m.minute)}"
     if m.day >= today { return clock }
-    if m.day == today - 1 { return "hier $clock" }
+    if m.day == today - 1 { return "${l.say("hier", "yesterday")} $clock" }
     let d = std.time.civil_from_days(m.day)
-    "${d.day.to_u64()} ${MONTHS[d.month.to_u64() - 1]} $clock"
+    let (french, english) = MONTHS[d.month.to_u64() - 1]
+    "${d.day.to_u64()} ${l.say(french, english)} $clock"
 }

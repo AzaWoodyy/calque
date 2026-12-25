@@ -48,6 +48,8 @@ pub service Desk {
     fn press_paste(ask: bool)
     /// Whether the Mac is in dark mode.
     fn dark() -> bool
+    /// The first language of the Mac.
+    fn language() -> Lang
     fn open_link(url: str) -> bool
     /// Shows a file in the Finder.
     fn reveal(path: str) -> bool
@@ -96,6 +98,7 @@ extern service Mac {
     @objc("count") fn array_len(a: objc.Id<NsArray>) -> u64
     @objc("containsObject:") fn array_has(a: objc.Id<NsArray>, s: objc.Id<objc.NsString>) -> bool
     @objc("objectAtIndex:") fn item_at(a: objc.Id<NsArray>, i: u64) -> Option<objc.Id<NsItem>>
+    @objc("objectAtIndex:") fn string_at(a: objc.Id<NsArray>, i: u64) -> Option<objc.Id<objc.NsString>>
     @objc("stringForType:") fn item_string(i: objc.Id<NsItem>, t: objc.Id<objc.NsString>) -> Option<objc.Id<objc.NsString>>
 
     @objc_class("NSURL") fn url_class() -> objc.ObjcClass
@@ -129,6 +132,7 @@ extern service Mac {
     @objc_class("NSUserDefaults") fn defaults_class() -> objc.ObjcClass
     @objc("standardUserDefaults") fn defaults(c: objc.ObjcClass) -> Option<objc.Id<Defaults>>
     @objc("stringForKey:") fn setting(d: objc.Id<Defaults>, key: objc.Id<objc.NsString>) -> Option<objc.Id<objc.NsString>>
+    @objc("stringArrayForKey:") fn settings(d: objc.Id<Defaults>, key: objc.Id<objc.NsString>) -> Option<objc.Id<NsArray>>
 
     fn trusted_with(options: objc.Id<NsDict>) -> bool = "AXIsProcessTrustedWithOptions"
     fn may_post() -> bool = "CGPreflightPostEventAccess"
@@ -435,6 +439,21 @@ pub layer Desk.Live: Desk needs { Mac, objc.AutoreleasePool, std.sys.Process, st
             let .Some(style) = Mac.setting(d, key) else { return false }
             defer objc.end_autoreleased(move style)
             Mac.utf8(style) == .Some("Dark")
+        }
+    }
+
+    fn language() -> Lang {
+        objc.with_autorelease_pool() {
+            let .Some(d) = Mac.defaults(Mac.defaults_class()) else { return .English }
+            defer objc.end_autoreleased(move d)
+            let .Some(key) = Mac.string(Mac.string_class(), c"AppleLanguages") else { return .English }
+            defer objc.end_autoreleased(move key)
+            let .Some(all) = Mac.settings(d, key) else { return .English }
+            defer objc.end_autoreleased(move all)
+            if Mac.array_len(all) == 0 { return .English }
+            let .Some(first) = Mac.string_at(all, 0) else { return .English }
+            defer objc.end_autoreleased(move first)
+            Lang.of(Mac.utf8(first) ?? "")
         }
     }
 

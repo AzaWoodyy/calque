@@ -26,29 +26,16 @@ pub fn Kind.from_tag(tag: str) -> Kind {
 }
 
 /// The filter's name, in the plural.
-pub fn Kind.title(k: Kind) -> str {
+pub fn Kind.title(k: Kind, l: Lang) -> str {
     match k {
-        .Text => "Textes"
-        .Link => "Liens"
+        .Text => l.say("Textes", "Texts")
+        .Link => l.say("Liens", "Links")
         .Image => "Images"
-        .Color => "Couleurs"
+        .Color => l.say("Couleurs", "Colors")
         .Code => "Code"
-        .Command => "Commandes"
+        .Command => l.say("Commandes", "Commands")
         .Markdown => "Markdown"
-        .File => "Fichiers"
-    }
-}
-
-pub fn Kind.label(k: Kind) -> str {
-    match k {
-        .Text => "Texte"
-        .Link => "Lien"
-        .Image => "Image"
-        .Color => "Couleur"
-        .Code => "Code"
-        .Command => "Commande"
-        .Markdown => "Markdown"
-        .File => "Fichier"
+        .File => l.say("Fichiers", "Files")
     }
 }
 
@@ -366,13 +353,13 @@ pub fn one_line(s: str, max: u64) -> str {
     out
 }
 
-pub fn Item.title(it: Item) -> str {
+pub fn Item.title(it: Item, l: Lang) -> str {
     match it.kind {
         .Image => "Image ${it.w} × ${it.h}"
         .File => {
             let paths = it.text.lines()
             let first = file_name(paths[0])
-            if paths.len() > 1 { "$first et ${paths.len() - 1} de plus" } else { first }
+            if paths.len() > 1 { "$first ${l.say("et", "and")} ${paths.len() - 1} ${l.say("de plus", "more")}" } else { first }
         }
         .Link => {
             one_line(without_scheme(it.text), 160)
@@ -417,8 +404,9 @@ pub fn fold(s: str) -> str {
     out
 }
 
+/// What a search reads. The name of the kind is there in both languages, so either one finds it.
 pub fn haystack(kind: Kind, text: str, source: Source, page: str) -> str {
-    fold("$text\n${source.name}\n$page\n${kind.label()} ${kind.title()}")
+    fold("$text\n${source.name}\n$page\n${kind.title(.French)} ${kind.title(.English)}")
 }
 
 /// Whether every word of `query`, already folded, is in the clip.

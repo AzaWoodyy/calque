@@ -4,7 +4,7 @@
 /// `-` in place of the picture leaves the panel open. `sites` fetches the logos of the sample links
 /// from the real sites.
 ///
-///     calque-demo SHOT.png [light] [untrusted] [empty] [menu] [sites] [select KIND] [search WORDS]
+///     calque-demo SHOT.png [light] [english] [untrusted] [empty] [menu] [sites] [select KIND] [search WORDS]
 namespace calque.demo
 
 const SAFARI: (str, str) = ("Safari", "/Applications/Safari.app")
@@ -39,25 +39,25 @@ priv fn landscape(w: u32, h: u32) -> Vec<u8> fails { image.Error } {
     image.png_encode(image.Image { w, h, pixels: px })?
 }
 
-priv fn seed(dir: str) needs { sql.Db, std.sys.Fs, std.sys.Clock } fails { sql.Error, std.sys.IoError, image.Error } {
+priv fn seed(dir: str, l: calque.Lang) needs { sql.Db, std.sys.Fs, std.sys.Clock } fails { sql.Error, std.sys.IoError, image.Error } {
     let now = std.sys.Clock.wall().ns / 1_000_000
     let minute: i64 = 60_000
     let hour = minute * 60
     let day = hour * 24
     let put = [
-        (26 * day, "Bonjour,\n\nMerci pour ton retour. Je te propose mardi à 14 h pour en parler.\n\nÀ bientôt", NOTES, "")
+        (26 * day, l.say("Bonjour,\n\nMerci pour ton retour. Je te propose mardi à 14 h pour en parler.\n\nÀ bientôt", "Hello,\n\nThanks for your reply. How about Tuesday at 2 pm to talk about it?\n\nSee you soon"), NOTES, "")
         (12 * day, "SELECT name, count(*)\nFROM clips\nGROUP BY name;", TERMINAL, "")
         (9 * day, "https://developer.apple.com/design/human-interface-guidelines/materials", SAFARI, "")
         (3 * day, "hsl(262, 83%, 66%)", PREVIEW_APP, "")
         (2 * day, "docker compose up -d --build", TERMINAL, "")
         (day + hour, "fn main() {\n    let name = \"calque\";\n    println!(\"hello {name}\");\n}", TERMINAL, "")
         (day, "12 rue des Lilas, 69003 Lyon", NOTES, "")
-        (5 * hour, "# Réunion produit\n\n- [x] Relire la **maquette**\n- [ ] Choisir la police\n- [ ] Prévenir l’équipe\n\n> Livraison vendredi", NOTES, "")
+        (5 * hour, l.say("# Réunion produit\n\n- [x] Relire la **maquette**\n- [ ] Choisir la police\n- [ ] Prévenir l’équipe\n\n> Livraison vendredi", "# Product meeting\n\n- [x] Review the **mockup**\n- [ ] Choose the font\n- [ ] Tell the team\n\n> Delivery on Friday"), NOTES, "")
         (3 * hour, "git log --oneline --graph", TERMINAL, "")
         (2 * hour, "#1E90FF", SAFARI, "https://example.com/couleurs")
         (hour, "https://github.com/anomalyco/blood", SAFARI, "")
         (hour / 2, "https://x.com/apple", SAFARI, "")
-        (2 * minute, "Le presse-papiers garde ce que tu copies pendant un mois, puis l’oublie. Ce que tu épingles reste.", SAFARI, "https://example.com/article")
+        (2 * minute, l.say("Le presse-papiers garde ce que tu copies pendant un mois, puis l’oublie. Ce que tu épingles reste.", "The clipboard keeps what you copy for a month, then forgets it. What you pin stays."), SAFARI, "https://example.com/article")
     ]
     for (ago, text, app, page) in put {
         let _ = calque.add(dir, calque.Paper { text: text.clone(), page: page.clone() }, from_app(app), now - ago)?
@@ -72,7 +72,7 @@ pub fn main() -> u8 fails { sql.Error } {
         let args: Vec<str> = []
         let i: u64 = 0
         while std.sys.Env.arg(i) is .Some(a) { args.push(a); i += 1 }
-        if args.is_empty() { std.sys.Stdio.eprintln("usage: calque-demo SHOT.png [light] [untrusted] [empty] [menu] [sites] [select KIND] [search WORDS]"); return 2 }
+        if args.is_empty() { std.sys.Stdio.eprintln("usage: calque-demo SHOT.png [light] [english] [untrusted] [empty] [menu] [sites] [select KIND] [search WORDS]"); return 2 }
         try {
             let dir = std.r#test.TempDir.with_prefix("calque-demo")?
             defer std.r#test.TempDir.close(move dir)?
@@ -82,10 +82,12 @@ pub fn main() -> u8 fails { sql.Error } {
             let empty = false
             let sites = false
             let kind = ""
+            let lang = calque.Lang.French
             for j in 1..args.len() {
                 let next = if j + 1 < args.len() { args[j + 1].clone() } else { "" }
                 match args[j] {
                     "light" => calque.Fake.set_dark(false)
+                    "english" => { lang = .English; calque.Fake.set_language(lang) }
                     "untrusted" => calque.Fake.set_trusted(false)
                     "empty" => empty = true
                     "sites" => sites = true
@@ -95,7 +97,7 @@ pub fn main() -> u8 fails { sql.Error } {
                     _ => ()
                 }
             }
-            if !empty { seed(dir.path())? }
+            if !empty { seed(dir.path(), lang)? }
             if sites {
                 provide { calque.Mac, objc.Runtime, objc.DarwinAutoreleasePool, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig.default()), calque.Web.Live } {
                     calque.fetch_icons(dir.path(), ["github.com", "x.com", "developer.apple.com"])
