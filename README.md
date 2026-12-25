@@ -1,38 +1,51 @@
+<img src="docs/icon.svg" width="128" alt="">
+
 # Calque
 
 A clipboard history for macOS, written entirely in [Blood](https://github.com/anomalyco/blood).
 
-⌘C and ⌘V work as usual. ⌘⇧V opens the history: one month of texts, links, images, colors, code, commands, Markdown and files, grouped by day. Pinned clips stay longer than a month.
+⌘C and ⌘V work as usual. ⌘⇧V opens the last 30 days of what you copied, and Return pastes your choice into the app you came from. *Calque* is French for tracing paper.
 
-![The panel, with sample clips](docs/panel.png)
+![The panel over a desktop, with clips grouped by day](docs/panel.png)
 
-The interface is in French on a Mac in French, and in English on any other.
+*Sample clips.*
 
-| Key | Action |
-|---|---|
-| ⏎ | Paste (⇧⏎ without formatting, ⌘⏎ copy only) |
-| ↑ ↓, ⌘↑ ⌘↓ | Move, first and last clip |
-| Tab, ⇧Tab | Next and previous filter; typing "images" or "links" filters too |
-| ⌘P, ⌘O, ⌘⌫ | Pin, open, delete |
-| Esc | Close the menu, clear the search, then close |
+## What it does
 
-Passwords that an app marks as concealed or transient are never stored. The history stays on the Mac, in `~/Library/Application Support/Calque`. It is not encrypted: any program running under your account can read it.
+- **Eight kinds of clips:** text, links, images, colors, code, commands, Markdown and files, each with its own preview.
+- **Finding things:** search the text, the app or the site a clip came from, or filter by kind. Typing "images" or "links" filters too.
+- **Grouped by day**, with the app each clip was copied from. A link shows the logo of its site.
+- **Pins** stay at the top, and longer than the 30 days.
+- **Passwords** that an app marks as concealed or transient are never stored.
+- **Light and dark**, in French on a Mac in French and in English on any other.
 
-A link shows the logo of its site. Calque asks that site for it over https, from a separate process, and keeps it. A site without one is asked again every six hours, and at each start of the app. The site learns that someone at your address wants its logo, never which page you copied. A page may name a logo kept on another host, which is then asked too. Links with an address, a port, a login or a local ending such as `.local` are never asked. The https code is Blood's own and still young: the process that uses it never opens the history.
+## Install
 
-## Build and install
+You need macOS 26 or later and [Blood](https://github.com/anomalyco/blood) 0.0.23:
 
-You need macOS 26 or later and [Blood](https://github.com/anomalyco/blood) 0.0.23. If another app holds ⌘⇧V, free that shortcut first.
+```sh
+curl -fsSL https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh | sh
+export PATH="$HOME/.blood/bin:$PATH"
+```
+
+`package.blood` pins that version. If a newer Blood refuses it as too old, run `blood toolchain install 0.0.23`, then `export BLOOD_TOOLCHAIN=0.0.23`.
+
+Then, in a clone of this repository:
 
 ```sh
 blood build calque.main -o calque
-blood run calque.bundle.main              # makes dist/Calque.app
-blood run calque.bundle.main -- install   # installs it, starts it now and at each login
+blood run calque.bundle.main -- install   # makes dist/Calque.app, installs it, starts it now and at each login
 ```
+
+Run both again after a change. If another app holds ⌘⇧V, free that shortcut first.
+
+### The permission to paste
 
 Pasting into the app you came from needs the Accessibility permission; without it, ⏎ only copies. By default the app is signed ad hoc and the permission only holds for one build: `install` clears the old one, and macOS asks again at the first paste.
 
 To keep the permission from one build to the next, create a certificate once: Keychain Access › Certificate Assistant › Create a Certificate…, named `Calque Local Signing`, of type Code Signing. `calque.bundle.main` then signs with it. At the first build, choose Always Allow when macOS asks for the key; at the first install, give the permission one last time. The other side of it: a program running under your account could sign itself as Calque with that key and get the same permission.
+
+### Stop or remove it
 
 Calque has no icon in the Dock or the menu bar. To stop it until the next login:
 
@@ -52,13 +65,53 @@ rm -r ~/Library/Application\ Support/Calque   # the history itself, pinned clips
 
 If you made the `Calque Local Signing` certificate, remove it and its private key in Keychain Access.
 
+## Your data
+
+- **The history** stays on the Mac, in `~/Library/Application Support/Calque`. It is not encrypted: any program running under your account can read it.
+- **The network** serves only the logos of the sites you copy links to. Calque asks the site itself, over https, and keeps the logo. A site without one is asked again every six hours, and at each start of the app.
+- **What a site learns** is that someone at your address wants its logo, never which page you copied. A page may name a logo kept on another host, which is then asked too.
+- **Never asked:** links with an address, a port, a login or a local ending such as `.local`.
+- The https code is Blood's own and still young: the process that uses it never opens the history.
+
+## Shortcuts
+
+| Keys | Action |
+|---|---|
+| ⌘⇧V | Open the history |
+| Return | Paste |
+| ⇧Return | Paste without formatting |
+| ⌘Return | Copy only |
+| ↑ and ↓ | Move |
+| ⌘↑ and ⌘↓ | First and last clip |
+| Tab and ⇧Tab | Next and previous filter |
+| ⌘P | Pin |
+| ⌘O | Open |
+| ⌘⌫ | Delete |
+| Escape | Close the menu, clear the search, then close |
+
 ## Work on it
 
+Run the tests with `blood test`. To see the panel with sample clips:
+
 ```sh
-blood test
-blood build calque.demo.main -o /tmp/calque-demo && /tmp/calque-demo -   # the panel with sample clips
+blood build calque.demo.main -o /tmp/calque-demo && /tmp/calque-demo -
 ```
+
+| File | Holds |
+|---|---|
+| `app.blood` | What the panel shows, and what each key does to it |
+| `view.blood` | The panel: search, list and preview |
+| `clip.blood` | What a clip is, and how its kind is recognised |
+| `when.blood` | The date groups, and how a moment is written |
+| `lang.blood` | French and English |
+| `store.blood` | The history: one SQLite file, and one folder for the images |
+| `sites.blood` | The logos of the sites, fetched by a separate process |
+| `mac.blood` | What Calque asks of macOS: the pasteboard, the desktop, the paste |
+| `run.blood`, `main.blood` | The window, ⌘⇧V, and the start of the app |
+| `fake.blood`, `demo.blood` | A pretend Mac for the tests, and the panel with sample clips |
+| `bundle.blood` | The app, its icon, its signature and its installation |
+| `docs/` | The pictures of this page |
 
 ## License
 
-MIT, see `LICENSE`. The text is set in [Geist](https://github.com/vercel/geist-font), under the SIL Open Font License (`fonts/OFL.txt`).
+[MIT](LICENSE). The text is set in [Geist](https://github.com/vercel/geist-font), which keeps its own license, the [SIL Open Font License](fonts/OFL.txt).

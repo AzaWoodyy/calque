@@ -83,7 +83,7 @@ priv fn over(under: (f64, f64, f64), top: (f64, f64, f64), a: f64) -> (f64, f64,
 }
 
 /// Two sheets of tracing paper, one over the other, on a blue tile. Drawn on a grid of 100 by 100,
-/// inside the margin macOS leaves around an icon.
+/// inside the margin macOS leaves around an icon. `docs/icon.svg` is the same drawing.
 priv fn icon(n: u32) -> image.Image {
     let white: (f64, f64, f64) = (255.0, 255.0, 255.0)
     let light: (f64, f64, f64) = (106.0, 165.0, 255.0)
