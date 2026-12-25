@@ -1,0 +1,155 @@
+/// Makes `dist/Presse.app` from the built program: its folders, its Info.plist, its icon and its
+/// signature. With `install`, puts it in /Applications and starts it now and at each login.
+///
+///     blood build presse.main -o presse
+///     blood run presse.bundle.main            # makes dist/Presse.app
+///     blood run presse.bundle.main -- install
+namespace presse.bundle
+
+const APP: str = "dist/Presse.app"
+const INSTALLED: str = "/Applications/Presse.app"
+const ID: str = "com.azawoodyy.presse"
+
+const INFO: str = r###"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>com.azawoodyy.presse</string>
+<key>CFBundleName</key><string>Presse</string>
+<key>CFBundleExecutable</key><string>Presse</string>
+<key>CFBundleIconFile</key><string>Presse</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>0.1.0</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>LSMinimumSystemVersion</key><string>26.0</string>
+<key>LSUIElement</key><true/>
+<key>NSHighResolutionCapable</key><true/>
+</dict></plist>
+"###
+
+const AGENT: str = r###"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>Label</key><string>com.azawoodyy.presse</string>
+<key>ProgramArguments</key><array><string>/Applications/Presse.app/Contents/MacOS/Presse</string></array>
+<key>RunAtLoad</key><true/>
+<key>KeepAlive</key><dict><key>Crashed</key><true/></dict>
+<key>LimitLoadToSessionType</key><string>Aqua</string>
+</dict></plist>
+"###
+
+@derive(Show)
+pub struct Failed { what: str }
+
+priv fn sh(name: str, args: [str]) needs { std.sys.Process } fails { std.sys.IoError, Failed } {
+    let cmd = std.sys.command(name)
+    for a in args { std.sys.arg(mut cmd, a) }
+    let out = std.sys.Process.run_status(cmd)?
+    if !(out.status is .Code { code: 0 }) { fail Failed { what: "$name ${std.text.join(args.to_vec(), " ")}" } }
+}
+
+// ---- The icon ----
+
+/// How far inside a rounded square of half side `half` and corner `r` the point is, in pixels.
+priv fn inside(x: f64, y: f64, cx: f64, cy: f64, hw: f64, hh: f64, r: f64) -> f64 {
+    let dx = std.num.max<f64>(std.f64.abs(x - cx) - hw + r, 0.0)
+    let dy = std.num.max<f64>(std.f64.abs(y - cy) - hh + r, 0.0)
+    r - std.f64.sqrt(dx * dx + dy * dy)
+}
+
+priv fn cover(d: f64) -> f64 { std.num.clamp<f64>(d + 0.5, 0.0, 1.0) }
+priv fn mix(a: f64, b: f64, t: f64) -> f64 { a + (b - a) * t }
+
+/// Two sheets of glass, one over the other, on a night-blue tile.
+priv fn icon(n: u32) -> image.Image {
+    let s = n.to_f64()
+    let px: Vec<u8> = Vec.with_capacity<u8>(n.to_u64() * n.to_u64() * 4)
+    for iy in 0..n {
+        for ix in 0..n {
+            let x = ix.to_f64() + 0.5
+            let y = iy.to_f64() + 0.5
+            let tile = cover(inside(x, y, s / 2.0, s / 2.0, s * 0.402, s * 0.402, s * 0.185))
+            let t = y / s
+            let r = mix(74.0, 18.0, t)
+            let g = mix(132.0, 34.0, t)
+            let b = mix(240.0, 110.0, t)
+            let back = cover(inside(x, y, s * 0.56, s * 0.43, s * 0.17, s * 0.20, s * 0.05)) * 0.38
+            r = mix(r, 255.0, back)
+            g = mix(g, 255.0, back)
+            b = mix(b, 255.0, back)
+            let front = cover(inside(x, y, s * 0.44, s * 0.56, s * 0.17, s * 0.20, s * 0.05)) * 0.90
+            r = mix(r, 255.0, front)
+            g = mix(g, 255.0, front)
+            b = mix(b, 255.0, front)
+            let lines: [(f64, f64); 3] = [(0.47, 0.10), (0.55, 0.10), (0.63, 0.06)]
+            for (row, half) in lines {
+                let line = cover(inside(x, y, s * (0.34 + half), s * row, s * half, s * 0.014, s * 0.014))
+                r = mix(r, 52.0, line)
+                g = mix(g, 96.0, line)
+                b = mix(b, 190.0, line)
+            }
+            px.push(r.to_u8())
+            px.push(g.to_u8())
+            px.push(b.to_u8())
+            px.push((tile * 255.0).to_u8())
+        }
+    }
+    image.Image { w: n, h: n, pixels: px }
+}
+
+priv fn make_icon() needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, image.Error, Failed } {
+    let set = "dist/Presse.iconset"
+    std.sys.Fs.make_dir_all(set)?
+    let big = icon(1024)
+    for side in [16u32, 32, 128, 256, 512] {
+        std.sys.Fs.write("$set/icon_${side}x$side.png", image.png_encode(image.resize(big, side, side)?)?)?
+        std.sys.Fs.write("$set/icon_${side}x$side@2x.png", image.png_encode(image.resize(big, side * 2, side * 2)?)?)?
+    }
+    sh("iconutil", ["-c", "icns", "-o", "$APP/Contents/Resources/Presse.icns", set.clone()])?
+    std.sys.Fs.remove_tree(set)?
+}
+
+priv fn make() needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, image.Error, Failed } {
+    if std.sys.Fs.exists(APP)? { std.sys.Fs.remove_tree(APP)? }
+    std.sys.Fs.make_dir_all("$APP/Contents/MacOS")?
+    std.sys.Fs.make_dir_all("$APP/Contents/Resources")?
+    std.sys.Fs.write("$APP/Contents/Info.plist", std.bytes.of_str(INFO))?
+    sh("cp", ["presse", "$APP/Contents/MacOS/Presse"])?
+    make_icon()?
+    sh("codesign", ["--force", "--sign", "-", "--identifier", ID, APP])?
+}
+
+/// Replaces the installed app and starts it. The history stays where it is.
+priv fn install(home: str, uid: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, Failed } {
+    let agent = "$home/Library/LaunchAgents/$ID.plist"
+    try { sh("launchctl", ["bootout", "gui/$uid/$ID"])? } catch {
+        Failed { .. } => std.sys.Stdio.eprintln("$ID was not running")
+        _ => ?
+    }
+    if std.sys.Fs.exists(INSTALLED)? { std.sys.Fs.remove_tree(INSTALLED)? }
+    sh("cp", ["-R", APP, INSTALLED])?
+    std.sys.Fs.make_dir_all("$home/Library/LaunchAgents")?
+    std.sys.Fs.write(agent, std.bytes.of_str(AGENT))?
+    sh("launchctl", ["bootstrap", "gui/$uid", agent])?
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        try {
+            make()?
+            std.sys.Stdio.eprintln("made $APP")
+            if std.sys.Env.arg(0) == .Some("install") {
+                let home = std.sys.Env.var("HOME") ?? ""
+                let who = std.sys.command("id")
+                std.sys.arg(mut who, "-u")
+                let uid = std.sys.Process.run_status(who)?.stdout
+                install(home, uid.trim())?
+                std.sys.Stdio.eprintln("installed $INSTALLED, running now and at each login")
+            }
+            0
+        } catch {
+            Failed { what } => { std.sys.Stdio.eprintln("failed: $what"); 1 }
+            std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("$path: $kind"); 1 }
+            _ => { std.sys.Stdio.eprintln("the icon could not be made"); 1 }
+        }
+    }
+}

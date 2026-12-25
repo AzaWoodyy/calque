@@ -25,7 +25,7 @@ priv struct Row {
     pinned: bool
 }
 
-@derive(sql.Row)
+@derive(sql.Row, Copy)
 priv struct Id { id: i64 }
 
 @derive(sql.Row)
