@@ -21,7 +21,56 @@ A clipboard history for macOS, written entirely in [Blood](https://github.com/an
 
 ## Install
 
-You need macOS 26 or later and [Blood](https://github.com/anomalyco/blood) 0.0.23:
+You need a Mac with Apple silicon and macOS 26 or later.
+
+```sh
+curl -fL https://github.com/AzaWoodyy/calque/releases/latest/download/Calque.zip -o /tmp/Calque.zip
+ditto -xk /tmp/Calque.zip /Applications
+open /Applications/Calque.app
+```
+
+To open Calque at each login, add it in System Settings > General > Login Items. If another app holds ⌘⇧V, free that shortcut first.
+
+The app is not notarized by Apple. If you download it with a browser instead, macOS blocks it until you allow it in System Settings > Privacy & Security.
+
+To update a downloaded copy, stop it with `pkill -x Calque`, run the three commands above, then reset its paste permissions so macOS asks again:
+
+```sh
+tccutil reset Accessibility com.azawoodyy.calque
+tccutil reset PostEvent com.azawoodyy.calque
+```
+
+### The permission to paste
+
+Pasting into the app you came from needs the Accessibility permission. Without it, Return only copies.
+
+The downloaded app is signed ad hoc, and macOS ties the permission to one build. After an update, reset it as shown above so macOS asks again.
+
+If you build Calque yourself, `install` resets that permission automatically. To keep it from one local build to the next, create a certificate once in Keychain Access > Certificate Assistant > Create a Certificate..., named `Calque Local Signing`, of type Code Signing. `calque.bundle.main` then signs with it. At the first build, choose Always Allow when macOS asks for the key, and at the first install give the permission one last time. The other side of it is that a program running under your account could sign itself as Calque with that key and get the same permission.
+
+### Stop or remove it
+
+Calque has no icon in the Dock or the menu bar. To stop it:
+
+```sh
+launchctl bootout gui/$(id -u)/com.azawoodyy.calque 2>/dev/null || pkill -x Calque
+```
+
+To remove it:
+
+```sh
+launchctl bootout gui/$(id -u)/com.azawoodyy.calque 2>/dev/null || pkill -x Calque
+tccutil reset Accessibility com.azawoodyy.calque
+tccutil reset PostEvent com.azawoodyy.calque
+rm -rf /Applications/Calque.app ~/Library/LaunchAgents/com.azawoodyy.calque.plist
+rm -rf ~/Library/Application\ Support/Calque   # the history itself, pinned clips included
+```
+
+If you made the `Calque Local Signing` certificate, remove it and its private key in Keychain Access.
+
+## Build it yourself
+
+You need [Blood](https://github.com/anomalyco/blood) 0.0.23:
 
 ```sh
 curl -fsSL https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh | sh
@@ -33,37 +82,11 @@ export PATH="$HOME/.blood/bin:$PATH"
 Then, in a clone of this repository:
 
 ```sh
-blood build calque.main -o calque
+blood build --release calque.main -o calque
 blood run calque.bundle.main -- install   # makes dist/Calque.app, installs it, starts it now and at each login
 ```
 
-Run both again after a change. If another app holds ⌘⇧V, free that shortcut first.
-
-### The permission to paste
-
-Pasting into the app you came from needs the Accessibility permission; without it, Return only copies. By default the app is signed ad hoc and the permission only holds for one build: `install` clears the old one, and macOS asks again at the first paste.
-
-To keep the permission from one build to the next, create a certificate once: Keychain Access › Certificate Assistant › Create a Certificate…, named `Calque Local Signing`, of type Code Signing. `calque.bundle.main` then signs with it. At the first build, choose Always Allow when macOS asks for the key; at the first install, give the permission one last time. The other side of it: a program running under your account could sign itself as Calque with that key and get the same permission.
-
-### Stop or remove it
-
-Calque has no icon in the Dock or the menu bar. To stop it until the next login:
-
-```sh
-launchctl bootout gui/$(id -u)/com.azawoodyy.calque
-```
-
-To remove it:
-
-```sh
-launchctl bootout gui/$(id -u)/com.azawoodyy.calque
-tccutil reset Accessibility com.azawoodyy.calque
-tccutil reset PostEvent com.azawoodyy.calque
-rm -r /Applications/Calque.app ~/Library/LaunchAgents/com.azawoodyy.calque.plist
-rm -r ~/Library/Application\ Support/Calque   # the history itself, pinned clips included
-```
-
-If you made the `Calque Local Signing` certificate, remove it and its private key in Keychain Access.
+Run both again after a change.
 
 ## Your data
 
