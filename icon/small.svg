@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- The icon at 16 and 32 pixels: the drawing of icon.svg with fewer, larger shapes. small.png is this drawing, at 1024 by 1024. -->
+  <defs>
+    <path id="tile" d="M639.7 100C721.5 100 762.5 100 806.5 113.9 854.7 131.4 892.6 169.3 910.1 217.5 924 261.5 924 302.5 924 384.3L924 639.7C924 721.5 924 762.5 910.1 806.5 892.6 854.7 854.7 892.6 806.5 910.1 762.5 924 721.5 924 639.7 924L384.3 924C302.5 924 261.5 924 217.5 910.1 169.3 892.6 131.4 854.7 113.9 806.5 100 762.5 100 721.5 100 639.7L100 384.3C100 302.5 100 261.5 113.9 217.5 131.4 169.3 169.3 131.4 217.5 113.9 261.5 100 302.5 100 384.3 100Z"/>
+    <linearGradient id="bg" gradientUnits="userSpaceOnUse" x1="100" y1="100" x2="594" y2="924"><stop offset="0" stop-color="#6aa9ff"/><stop offset=".5" stop-color="#3f59ea"/><stop offset="1" stop-color="#2a2598"/></linearGradient>
+    <linearGradient id="back" x1="0" y1="0" x2=".7" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#d6e6ff"/></linearGradient>
+    <linearGradient id="front" x1="0" y1="0" x2=".6" y2="1"><stop offset="0" stop-color="#b9c6ff"/><stop offset="1" stop-color="#8f86f7"/></linearGradient>
+    <filter id="cast" x="-40%" y="-40%" width="180%" height="180%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="22"/></filter>
+    <rect id="a" x="-312" y="-322" width="410" height="500" rx="84"/>
+    <rect id="b" x="-98" y="-178" width="410" height="500" rx="84"/>
+  </defs>
+  <use href="#tile" fill="url(#bg)"/>
+  <g transform="translate(512 512) rotate(-8) scale(.94)">
+    <use href="#a" fill="url(#back)"/>
+    <g fill="#2c4be0"><rect x="-236" y="-226" width="258" height="70" rx="35"/><rect x="-236" y="-92" width="258" height="70" rx="35"/></g>
+    <use href="#b" fill="#17107a" opacity=".75" filter="url(#cast)"/>
+    <use href="#b" fill="url(#front)" stroke="#fff" stroke-width="26"/>
+  </g>
+</svg>

@@ -1,4 +1,4 @@
-<img src="docs/icon.svg" width="128" alt="">
+<img src="icon/icon.svg" width="128" alt="">
 
 # Calque
 
@@ -133,6 +133,7 @@ blood build calque.demo.main -o /tmp/calque-demo && /tmp/calque-demo -
 | `run.blood`, `main.blood` | The window, ⌘⇧V, and the start of the app |
 | `fake.blood`, `demo.blood` | A pretend Mac for the tests, and the panel with sample clips |
 | `bundle.blood` | The app, its icon, its signature and its installation |
+| `icon/` | The icon, and its simpler drawing for 16 and 32 pixels |
 | `docs/` | The pictures of this page |
 
 ## License
