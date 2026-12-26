@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- Calque: a written sheet under a sheet of frosted glass. icon.png is this drawing, at 1024 by 1024. -->
+  <defs>
+    <path id="tile" d="M639.7 100C721.5 100 762.5 100 806.5 113.9 854.7 131.4 892.6 169.3 910.1 217.5 924 261.5 924 302.5 924 384.3L924 639.7C924 721.5 924 762.5 910.1 806.5 892.6 854.7 854.7 892.6 806.5 910.1 762.5 924 721.5 924 639.7 924L384.3 924C302.5 924 261.5 924 217.5 910.1 169.3 892.6 131.4 854.7 113.9 806.5 100 762.5 100 721.5 100 639.7L100 384.3C100 302.5 100 261.5 113.9 217.5 131.4 169.3 169.3 131.4 217.5 113.9 261.5 100 302.5 100 384.3 100Z"/>
+    <clipPath id="inTile"><use href="#tile"/></clipPath>
+    <linearGradient id="bg" gradientUnits="userSpaceOnUse" x1="100" y1="100" x2="594" y2="924"><stop offset="0" stop-color="#6fb0ff"/><stop offset=".52" stop-color="#4560ee"/><stop offset="1" stop-color="#2a2598"/></linearGradient>
+    <radialGradient id="glow" cx=".3" cy="0" r=".8"><stop offset="0" stop-color="#d8f0ff" stop-opacity=".6"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
+    <radialGradient id="deep" cx=".8" cy="1" r=".6"><stop offset="0" stop-color="#8a4dff" stop-opacity=".65"/><stop offset="1" stop-color="#8a4dff" stop-opacity="0"/></radialGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".9"/><stop offset=".3" stop-color="#fff" stop-opacity=".12"/><stop offset="1" stop-color="#b9b4ff" stop-opacity=".5"/></linearGradient>
+    <linearGradient id="back" x1="0" y1="0" x2=".7" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset=".6" stop-color="#d3e6ff"/><stop offset="1" stop-color="#9fc0ff"/></linearGradient>
+    <linearGradient id="frost" x1="0" y1="0" x2=".8" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".58"/><stop offset=".5" stop-color="#e6eaff" stop-opacity=".4"/><stop offset="1" stop-color="#d9ccff" stop-opacity=".5"/></linearGradient>
+    <linearGradient id="glassRim" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff"/><stop offset=".45" stop-color="#fff" stop-opacity=".35"/><stop offset=".7" stop-color="#fff" stop-opacity=".25"/><stop offset="1" stop-color="#fff" stop-opacity=".95"/></linearGradient>
+    <radialGradient id="caustic" gradientUnits="userSpaceOnUse" cx="215" cy="262" r="260"><stop offset="0" stop-color="#fff" stop-opacity=".6"/><stop offset=".5" stop-color="#e9d8ff" stop-opacity=".2"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
+    <linearGradient id="gloss" gradientUnits="userSpaceOnUse" x1="0" y1="-168" x2="0" y2="-20"><stop offset="0" stop-color="#fff" stop-opacity=".5"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+    <filter id="tileShadow" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB"><feDropShadow dx="0" dy="12" stdDeviation="14" flood-color="#100c50" flood-opacity=".35"/></filter>
+    <filter id="cast" x="-40%" y="-40%" width="180%" height="180%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="24"/></filter>
+    <filter id="b22" x="-30%" y="-30%" width="160%" height="160%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="17"/></filter>
+    <filter id="b6" x="-30%" y="-30%" width="160%" height="160%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="7"/></filter>
+    <rect id="a" x="-275" y="-292" width="386" height="460" rx="82"/>
+    <rect id="b" x="-111" y="-168" width="386" height="460" rx="82"/>
+    <clipPath id="inB"><use href="#b"/></clipPath>
+    <g id="backSheet">
+      <use href="#a" fill="url(#back)"/>
+      <g fill="#3657e8"><rect x="-207" y="-206" width="250" height="52" rx="26"/><rect x="-207" y="-92" width="250" height="52" rx="26"/><rect x="-207" y="22" width="160" height="52" rx="26"/></g>
+    </g>
+  </defs>
+
+  <use href="#tile" fill="url(#bg)" filter="url(#tileShadow)"/>
+  <use href="#tile" fill="url(#deep)"/><use href="#tile" fill="url(#glow)"/>
+  <g fill="none" stroke="url(#rim)" stroke-width="7" clip-path="url(#inTile)"><use href="#tile"/></g>
+
+  <g transform="translate(512 512) rotate(-8)">
+    <use href="#a" fill="#14106e" opacity=".5" filter="url(#cast)" transform="translate(0 28)"/>
+    <use href="#backSheet"/>
+    <use href="#a" fill="none" stroke="#fff" stroke-width="5"/>
+    <use href="#b" fill="#14106e" opacity=".6" filter="url(#cast)" transform="translate(4 32)"/>
+    <!-- The thickness of the glass, seen under its lower edge. -->
+    <use href="#b" fill="#8f8cf5" stroke="#cfd0ff" stroke-width="3" transform="translate(1 11)"/>
+    <g clip-path="url(#inB)">
+      <rect x="-200" y="-260" width="560" height="640" fill="#4a56e6"/>
+      <g filter="url(#b22)"><rect x="-400" y="-400" width="900" height="900" fill="#4f5cec"/><use href="#backSheet"/></g>
+      <use href="#b" fill="url(#frost)"/>
+      <use href="#b" fill="url(#caustic)"/><use href="#b" fill="url(#gloss)"/>
+      <use href="#b" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="22" filter="url(#b6)"/>
+    </g>
+    <use href="#b" fill="none" stroke="url(#glassRim)" stroke-width="6"/>
+  </g>
+</svg>

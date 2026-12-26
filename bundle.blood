@@ -67,67 +67,24 @@ priv fn identity(app: str) -> str needs { std.sys.Process } fails { std.sys.IoEr
 
 // ---- The icon ----
 
-/// How far inside a rounded square of half side `half` and corner `r` the point is, in pixels.
-priv fn inside(x: f64, y: f64, cx: f64, cy: f64, hw: f64, hh: f64, r: f64) -> f64 {
-    let dx = std.num.max<f64>(std.f64.abs(x - cx) - hw + r, 0.0)
-    let dy = std.num.max<f64>(std.f64.abs(y - cy) - hh + r, 0.0)
-    r - std.f64.sqrt(dx * dx + dy * dy)
+/// A drawing of `icon/`, 1024 by 1024.
+priv fn drawing(name: str) -> image.Image needs { std.sys.Fs } fails { std.sys.IoError, image.Error } {
+    image.decode(std.sys.Fs.read("icon/$name.png")?, image.Caps.default())?
 }
 
-priv fn cover(d: f64) -> f64 { std.num.clamp<f64>(d + 0.5, 0.0, 1.0) }
-priv fn mix(a: f64, b: f64, t: f64) -> f64 { a + (b - a) * t }
-
-/// A color laid over another, `a` strong.
-priv fn over(under: (f64, f64, f64), top: (f64, f64, f64), a: f64) -> (f64, f64, f64) {
-    (mix(under.0, top.0, a), mix(under.1, top.1, a), mix(under.2, top.2, a))
-}
-
-/// Two sheets of tracing paper, one over the other, on a blue tile. Drawn on a grid of 100 by 100,
-/// inside the margin macOS leaves around an icon. `docs/icon.svg` is the same drawing.
-priv fn icon(n: u32) -> image.Image {
-    let white: (f64, f64, f64) = (255.0, 255.0, 255.0)
-    let light: (f64, f64, f64) = (106.0, 165.0, 255.0)
-    let blue: (f64, f64, f64) = (74.0, 98.0, 232.0)
-    let night: (f64, f64, f64) = (43.0, 42.0, 146.0)
-    let s = n.to_f64()
-    let unit = s * 0.00804
-    let sin = std.f64.sin(0.1396)
-    let cos = std.f64.cos(0.1396)
-    let px: Vec<u8> = Vec.with_capacity<u8>(n.to_u64() * n.to_u64() * 4)
-    for iy in 0..n {
-        for ix in 0..n {
-            // From the middle, in units.
-            let x = (ix.to_f64() + 0.5 - s / 2.0) / unit
-            let y = (iy.to_f64() + 0.5 - s / 2.0) / unit
-            let tile = cover(inside(x, y, 0.0, 0.0, 50.0, 50.0, 23.0) * unit)
-            let t = std.num.clamp<f64>(((x + 50.0) * 0.6 + y + 50.0) / 136.0, 0.0, 1.0)
-            let c = if t < 0.55 { over(light, blue, t / 0.55) } else { over(blue, night, (t - 0.55) / 0.45) }
-            // The sheets lean to the left by 8 degrees.
-            let u = x * cos - y * sin
-            let v = x * sin + y * cos
-            let sheets: [(f64, f64, f64); 2] = [(-8.0, -6.0, 0.60), (8.0, 7.0, 0.85)]
-            for (cx, cy, rim) in sheets {
-                let d = inside(u, v, cx, cy, 20.0, 24.0, 8.0)
-                let along = std.num.clamp<f64>(((u - cx + 20.0) / 40.0 + (v - cy + 24.0) / 48.0) / 2.0, 0.0, 1.0)
-                c = over(c, white, cover(d * unit) * mix(0.78, 0.34, along))
-                c = over(c, white, cover((0.4 - std.f64.abs(d)) * unit) * rim)
-            }
-            px.push(c.0.to_u8())
-            px.push(c.1.to_u8())
-            px.push(c.2.to_u8())
-            px.push((tile * 255.0).to_u8())
-        }
-    }
-    image.Image { w: n, h: n, pixels: px }
+/// One side of the icon, in pixels. At 32 and under, the simpler drawing stays readable.
+priv fn sized(big: image.Image, small: image.Image, side: u32) -> Vec<u8> fails { image.Error } {
+    image.png_encode(image.resize(if side <= 32 { small } else { big }, side, side)?)?
 }
 
 priv fn make_icon() needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, image.Error, Failed } {
     let set = "dist/Calque.iconset"
     std.sys.Fs.make_dir_all(set)?
-    let big = icon(1024)
+    let big = drawing("icon")?
+    let small = drawing("small")?
     for side in [16u32, 32, 128, 256, 512] {
-        std.sys.Fs.write("$set/icon_${side}x$side.png", image.png_encode(image.resize(big, side, side)?)?)?
-        std.sys.Fs.write("$set/icon_${side}x$side@2x.png", image.png_encode(image.resize(big, side * 2, side * 2)?)?)?
+        std.sys.Fs.write("$set/icon_${side}x$side.png", sized(big, small, side)?)?
+        std.sys.Fs.write("$set/icon_${side}x$side@2x.png", sized(big, small, side * 2)?)?
     }
     sh("iconutil", ["-c", "icns", "-o", "$APP/Contents/Resources/Calque.icns", set.clone()])?
     std.sys.Fs.remove_tree(set)?
