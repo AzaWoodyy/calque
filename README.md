@@ -70,14 +70,14 @@ If you made the `Calque Local Signing` certificate, remove it and its private ke
 
 ## Build it yourself
 
-You need [Blood](https://github.com/anomalyco/blood) 0.0.23:
+You need [Blood](https://github.com/anomalyco/blood) 0.0.25:
 
 ```sh
 curl -fsSL https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh | sh
 export PATH="$HOME/.blood/bin:$PATH"
 ```
 
-`package.blood` pins that version. If a newer Blood refuses it as too old, run `blood toolchain install 0.0.23`, then `export BLOOD_TOOLCHAIN=0.0.23`.
+`package.blood` pins that version. If a newer Blood refuses it as too old, run `blood toolchain install 0.0.25`, then `export BLOOD_TOOLCHAIN=0.0.25`.
 
 Then, in a clone of this repository:
 
