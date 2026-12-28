@@ -81,7 +81,15 @@ Package {
             "CGEventSetFlags",
             "CGEventPost",
             "CFRelease",
+            "GetApplicationEventTarget",
+            "GetEventDispatcherTarget",
+            "RegisterEventHotKey",
+            "ReceiveNextEvent",
+            "GetEventClass",
+            "GetEventKind",
+            "SendEventToEventTarget",
+            "ReleaseEvent",
         ]
-        macos: Link { frameworks: ["AppKit", "ApplicationServices"] }
+        macos: Link { frameworks: ["AppKit", "ApplicationServices", "Carbon"] }
     }
 }

@@ -45,6 +45,8 @@ pub enum Msg {
     Delete
     Open
     AskTrust
+    /// The daemon says that ⌘⇧V was pressed again.
+    Pressed
 }
 
 pub struct State {
@@ -79,9 +81,37 @@ pub struct State {
     pub note: str = ""
     /// When the logo of each site was last asked for.
     pub asked_sites: Map<str, i64> = Map.new<str, i64>()
+    /// Where the next clip comes from, when the daemon has seen it.
+    pub from: Option<Source> = .None
+    /// ⌘⇧V was pressed again, and whether that closed the panel.
+    pub pressed: bool = false
+    pub closed: bool = false
+    /// Keys or a request were just sent to macOS, which looks at who sent them.
+    pub lingers: bool = false
 }
 
 pub fn State.new(dir: str) -> State { State { dir: dir.clone() } }
+
+/// The state of a worker, from what the daemon tells it.
+pub fn State.resume(dir: str, h: Handoff) -> State {
+    State { dir: dir.clone(), seen: h.seen, empty_tries: h.empty_tries, asked: h.asked, asked_keys: h.asked_keys, from: h.from.clone() }
+}
+
+/// What a worker tells the daemon at its end.
+pub fn State.handoff(s: State) -> Handoff {
+    Handoff { seen: s.seen, empty_tries: s.empty_tries, asked: s.asked, asked_keys: s.asked_keys, closed: s.closed }
+}
+
+/// Looks once for a new clip, for the daemon.
+pub fn capture(dir: str, h: Handoff) -> Handoff needs { Board, Desk, sql.Db, std.sys.Fs, std.sys.Clock } {
+    let s = State.resume(dir, h)
+    let cmds: ui.Cmds<Msg> = ui.Cmds.new<Msg>()
+    s.update(.Tick, mut cmds)
+    s.handoff()
+}
+
+/// Nothing is left to show or to paste.
+pub fn State.is_over(s: State) -> bool { !s.opening && !s.visible && !s.pasting }
 
 pub fn State.index_of(s: State, id: i64) -> Option<u64> {
     for i in 0..s.items.len() { if s.items[i].id == id { return .Some(i) } }
@@ -224,7 +254,7 @@ priv fn State.tick(mut s: State) needs { Board, Desk, sql.Db, std.sys.Fs, std.sy
         .Clip(p) => {
             s.seen = count
             s.empty_tries = 0
-            let source = if p.remote { Source { name: OTHER_DEVICE.clone() } } else { Desk.front() }
+            let source = if p.remote { Source { name: OTHER_DEVICE.clone() } } else if s.from is .Some(a) { a.clone() } else { Desk.front() }
             if add(s.dir, p, source, now())? is .Some(_) { s.reload()? }
             s.fetch_icons()
         }
@@ -236,18 +266,23 @@ const ASK_AGAIN_MS: i64 = 6 * 3_600_000
 /// How many sites are asked at a time.
 const SITES: u64 = 60
 
+/// The sites whose logo is missing and was not asked for lately, `most` of them at most. Notes in
+/// `asked` that they are asked now.
+pub fn to_ask(mut asked: Map<str, i64>, dir: str, sites: [str], at: i64, most: u64) -> Vec<str> needs { std.sys.Fs } {
+    let missing: Vec<str> = []
+    for site in sites {
+        if missing.len() == most { break }
+        if site.is_empty() || at - (asked.get(site) ?? -ASK_AGAIN_MS) < ASK_AGAIN_MS { continue }
+        asked.insert(site.clone(), at)
+        if !(std.sys.Fs.exists(icon_path(dir, site)) ?? false) { missing.push(site.clone()) }
+    }
+    missing
+}
+
 /// Asks for the logos that the links of the history miss.
 priv fn State.fetch_icons(mut s: State) needs { Desk, std.sys.Fs, std.sys.Clock } {
-    let missing: Vec<str> = []
-    for it in s.items {
-        if missing.len() == SITES { break }
-        if it.kind != .Link { continue }
-        let site = site_of(it.text)
-        if site.is_empty() { continue }
-        if now() - (s.asked_sites.get(site) ?? -ASK_AGAIN_MS) < ASK_AGAIN_MS { continue }
-        s.asked_sites.insert(site.clone(), now())
-        if !(std.sys.Fs.exists(icon_path(s.dir, site)) ?? false) { missing.push(site) }
-    }
+    let sites = [site_of(it.text) for it in s.items if it.kind == .Link]
+    let missing = to_ask(mut s.asked_sites, s.dir, sites, now(), std.u64.MAX)
     if !missing.is_empty() { Desk.fetch_icons(missing) }
 }
 
@@ -276,6 +311,7 @@ priv fn State.act(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { B
         .Tick => s.tick()?
         .Prune => if prune(s.dir, now())? > 0 { s.reload()? }
         .Toggle => {
+            if s.pressed { s.closed = true; return }
             if s.visible { s.hide(); return }
             s.tick()?
             s.pasting = false
@@ -339,12 +375,14 @@ priv fn State.act(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { B
                 cmds.after(std.time.millis(PASTE_DELAY), .PressPaste)
             } else if !s.asked {
                 s.asked = true
+                s.lingers = true
                 let _ = Desk.trusted(true)
             }
         }
         .PressPaste => {
             if !s.pasting { return }
             s.pasting = false
+            s.lingers = true
             Desk.press_paste(!s.asked_keys)
             s.asked_keys = true
         }
@@ -378,8 +416,13 @@ priv fn State.act(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { B
         }
         .AskTrust => {
             s.trusted = Desk.trusted(true)
+            s.lingers = true
             // The request of macOS opens under the panel, which floats: leave it the screen.
             if s.trusted { cmds.focus(search_id()) } else { s.hide() }
+        }
+        .Pressed => {
+            s.pressed = true
+            if s.visible || s.opening { s.closed = true; s.hide() }
         }
     }
 }

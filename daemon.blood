@@ -1,0 +1,289 @@
+/// The part of Calque that stays: it listens to ⌘⇧V and looks at the pasteboard's count.
+///
+/// Reading a clip, cleaning the history and showing the panel take a lot of memory, so each one runs
+/// in another process of Calque, a worker, which gives it all back when it ends.
+namespace calque
+
+/// The V key.
+const HOTKEY_CODE: u32 = 9
+/// ⌘ and ⇧, the way Carbon writes them.
+const HOTKEY_MODS: u32 = 0x0300
+const POLL_MS: i64 = 400
+/// How often to look at a worker that is about to end.
+const SOON_MS: i64 = 10
+const PRUNE_MS: i64 = 3_600_000
+/// The longest ⌘⇧V waits for a clip being read, so that the panel opens with it.
+const OPEN_WAIT_MS: i64 = 1_000
+
+// ---- What the daemon and its workers tell each other ----
+
+/// Given to a worker as arguments, and given back as lines on its output, in the same words.
+@derive(Eq, Show)
+pub struct Handoff {
+    /// The pasteboard count already dealt with.
+    pub seen: i64 = 0
+    pub empty_tries: u8 = 0
+    pub asked: bool = false
+    pub asked_keys: bool = false
+    /// Pressed again, ⌘⇧V closed the panel.
+    pub closed: bool = false
+    /// The app in front when the clip appeared.
+    pub from: Option<Source> = .None
+    /// The sites without a logo, which only a worker tells: see `Desk.Live`.
+    pub sites: Vec<str> = []
+}
+
+pub fn Handoff.words(h: Handoff) -> Vec<str> {
+    let out: Vec<str> = ["--seen=${h.seen}", "--empty-tries=${h.empty_tries}"]
+    if h.asked { out.push("--asked") }
+    if h.asked_keys { out.push("--asked-keys") }
+    if h.closed { out.push("--closed") }
+    if h.from is .Some(a) {
+        out.push("--from=${a.name}")
+        out.push("--from-path=${a.path}")
+    }
+    out
+}
+
+/// Prints words for the daemon, one to a line.
+pub fn report(words: [str]) needs { std.sys.Stdio } {
+    // Nobody left to read them: nothing to do about it.
+    let _ = try std.sys.Stdio.write_out(std.bytes.of_str("${std.text.join(words.to_vec(), "\n")}\n"))
+}
+
+/// `.None` without a count: the words do not come from Calque. Unknown words are left out.
+pub fn Handoff.read(words: [str]) -> Option<Handoff> {
+    let h = Handoff {}
+    let counted = false
+    for w in words {
+        let cut = w.find("=") ?? w.len()
+        let value = if cut < w.len() { w[cut + 1..].clone() } else { "" }
+        match w[0..cut] {
+            "--seen" => { h.seen = std.num.parse_i64(value) ?? { return .None }; counted = true }
+            "--empty-tries" => h.empty_tries = std.num.clamp<i64>(std.num.parse_i64(value) ?? 0, 0, 255).to_u8()
+            "--asked" => h.asked = true
+            "--asked-keys" => h.asked_keys = true
+            "--closed" => h.closed = true
+            "--from" => h.from = .Some(Source { name: value })
+            "--from-path" => if h.from is .Some(a) { h.from = .Some(Source { name: a.name.clone(), path: value }) }
+            "--site" => h.sites.push(value)
+            _ => ()
+        }
+    }
+    if counted { .Some(h) } else { .None }
+}
+
+// ---- What to do next ----
+
+@derive(Copy, Eq, Show)
+pub enum Work { Capture, Prune, Panel }
+
+/// The worker beside the panel. There is one at a time: cleaning the history removes the images no
+/// clip points to, which an image being kept looks like for a moment.
+@derive(Copy, Eq)
+priv struct Job {
+    work: Work
+    /// The pasteboard count when it started.
+    count: i64
+    /// The panel opened without waiting for its end, and knows better.
+    late: bool = false
+}
+
+pub struct Daemon {
+    pub dir: str
+    pub now: Handoff
+    /// When the logo of each site was last asked for.
+    pub asked_sites: Map<str, i64> = Map.new<str, i64>()
+    priv job: Option<Job> = .None
+    priv panel: bool = false
+    /// How many times ⌘⇧V was pressed since the panel started.
+    priv presses: u64 = 0
+    /// Since when ⌘⇧V waits for its panel.
+    priv wanted: Option<i64> = .None
+    priv pruned: Option<i64> = .None
+    /// When the last clip reader started.
+    priv looked: Option<i64> = .None
+}
+
+/// `count` is the pasteboard's: what was copied before Calque started is not kept.
+pub fn Daemon.new(dir: str, count: i64) -> Daemon {
+    Daemon { dir: dir.clone(), now: Handoff { seen: count } }
+}
+
+/// ⌘⇧V. Returns whether the panel must be told.
+pub fn Daemon.press(mut d: Daemon, at: i64) -> bool {
+    if d.panel { d.presses += 1; return true }
+    if d.wanted is .None { d.wanted = .Some(at) }
+    false
+}
+
+/// The worker to start now, if any.
+pub fn Daemon.next(d: Daemon, count: i64, at: i64) -> Option<Work> {
+    // The panel keeps new clips itself, and what it writes on the pasteboard is not one.
+    if d.panel { return .None }
+    if d.wanted is .Some(since) {
+        let ready = if d.job is .Some(j) { j.work == .Capture && at - since >= OPEN_WAIT_MS } else { true }
+        return if ready { .Some(.Panel) } else { .None }
+    }
+    if d.job is .Some(_) { return .None }
+    // An app that has just cleared the pasteboard needs the time to fill it.
+    if count != d.now.seen { return if is_due(d.looked, POLL_MS, at) { .Some(.Capture) } else { .None } }
+    if is_due(d.pruned, PRUNE_MS, at) { .Some(.Prune) } else { .None }
+}
+
+/// Whether `every` has passed since `last`; also when the clock was set back.
+priv fn is_due(last: Option<i64>, every: i64, at: i64) -> bool {
+    if last is .Some(t) { at - t >= every || at < t } else { true }
+}
+
+/// The worker is on its way.
+pub fn Daemon.started(mut d: Daemon, work: Work, count: i64, at: i64) {
+    if work == .Prune { d.pruned = .Some(at) }
+    if work == .Capture { d.looked = .Some(at) }
+    if work != .Panel { d.job = .Some(Job { work, count }); return }
+    d.panel = true
+    d.presses = 0
+    d.wanted = .None
+    if d.job is .Some(j) {
+        // The clip being read is not the panel's to read again.
+        d.job = .Some(Job { work: j.work, count: j.count, late: true })
+        d.now.seen = j.count
+    }
+}
+
+/// The worker ended. `told` is `.None` when it failed: the clip it was reading is left alone then, or
+/// it would be read, and fail, for ever.
+pub fn Daemon.ended(mut d: Daemon, work: Work, told: Option<Handoff>, at: i64) {
+    if work == .Panel {
+        d.panel = false
+        let closed = told is .Some(h) && h.closed
+        // One press closed it; the panel had already left when the others came.
+        if (d.presses % 2 == 1) != closed { d.wanted = .Some(at) }
+        if told is .Some(h) {
+            d.now.seen = h.seen
+            d.now.asked = h.asked
+            d.now.asked_keys = h.asked_keys
+        }
+        d.now.empty_tries = 0
+        return
+    }
+    let job = d.job
+    d.job = .None
+    if work != .Capture || !(job is .Some(j) && !j.late) { return }
+    if told is .Some(h) {
+        d.now.seen = h.seen
+        d.now.empty_tries = h.empty_tries
+    } else if job is .Some(j) {
+        d.now.seen = j.count
+        d.now.empty_tries = 0
+    }
+}
+
+/// Whether a worker is about to end, or is waited for.
+priv fn Daemon.hurried(d: Daemon) -> bool { d.wanted is .Some(_) || d.job is .Some(_) || (d.panel && d.presses > 0) }
+
+// ---- What touches the outside ----
+
+extern service Carbon {
+    fn app() -> u64 = "GetApplicationEventTarget"
+    fn dispatcher() -> u64 = "GetEventDispatcherTarget"
+    /// `id` is an `EventHotKeyID`: two numbers of 32 bits.
+    fn register(code: u32, mods: u32, id: u64, target: u64, options: u32, @ptr mut out: [u64]) -> i32 = "RegisterEventHotKey"
+    fn next(n: u64, @ptr kinds: Option<[u32]>, seconds: f64, pull: bool, @ptr mut out: [u64]) -> i32 = "ReceiveNextEvent"
+    fn class(event: u64) -> u32 = "GetEventClass"
+    fn kind(event: u64) -> u32 = "GetEventKind"
+    fn send(event: u64, target: u64) -> i32 = "SendEventToEventTarget"
+    fn release(event: u64) = "ReleaseEvent"
+}
+
+/// 'keyb' and `kEventHotKeyPressed`.
+const KEYBOARD: u32 = 0x6b657962
+const HOTKEY_PRESSED: u32 = 5
+/// `eventLoopTimedOutErr`
+const TIMED_OUT: i32 = -9875
+/// Any number that is ours; there is only one shortcut.
+const HOTKEY_ID: u64 = 0x1_426c5571
+
+/// Waits for ⌘⇧V, this long at most. The other events go where macOS wants them: left alone, they
+/// would pile up for as long as Calque runs. `.None` when macOS has no more events to give.
+priv fn pressed(ms: i64) -> Option<bool> needs { Carbon, objc.AutoreleasePool } {
+    objc.with_autorelease_pool() {
+        let hit = false
+        let seconds = ms.to_f64() / 1000.0
+        let event: Vec<u64> = [0]
+        while true {
+            let status = Carbon.next(0, .None, seconds, true, mut event)
+            if status == TIMED_OUT { break }
+            if status != 0 { return .None }
+            if Carbon.class(event[0]) == KEYBOARD && Carbon.kind(event[0]) == HOTKEY_PRESSED { hit = true } else { let _ = Carbon.send(event[0], Carbon.dispatcher()) }
+            Carbon.release(event[0])
+            seconds = 0.0
+        }
+        .Some(hit)
+    }
+}
+
+priv struct Worker { work: Work, child: std.sys.IoChild }
+
+priv fn start(work: Work, h: Handoff) -> Option<Worker> needs { Mac, objc.AutoreleasePool, std.sys.Process, std.sys.Stdio } {
+    let cmd = std.sys.command(my_path())
+    std.sys.arg(mut cmd, match work { .Capture => "--capture", .Prune => "--prune", .Panel => "--panel" })
+    for w in h.words() { std.sys.arg(mut cmd, w) }
+    let options = std.sys.SpawnOptions {
+        // Closing it is how the panel is told of ⌘⇧V. It closes by itself if the daemon dies.
+        stdin: if work == .Panel { .Pipe } else { .Null }
+        stdout: .Capture
+        stderr: .Inherit
+        own_group: false
+        reset_sigpipe: true
+    }
+    match move (try std.sys.spawn_io(cmd, options)) {
+        .Ok(child) => .Some(Worker { work, child: move child })
+        .Err(e) => { std.sys.Stdio.eprintln("calque: cannot start $work: $e"); .None }
+    }
+}
+
+/// What a worker that has ended told; `.None` when it failed.
+priv fn finish(move child: std.sys.IoChild) -> Option<Handoff> needs { std.sys.Process } {
+    let .Ok(out) = try (move child).close() else { return .None }
+    if out.status is .Code { code: 0 } { Handoff.read(out.stdout.lines()) } else { .None }
+}
+
+/// Runs until macOS stops it, and closes the panel then. Returns false at once when macOS refuses the ⌘⇧V hotkey.
+pub fn serve(dir: str) -> bool needs { Carbon, Board, Desk, Mac, objc.AutoreleasePool, std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Stdio } {
+    let key: Vec<u64> = [0]
+    if Carbon.register(HOTKEY_CODE, HOTKEY_MODS, HOTKEY_ID, Carbon.app(), 0, mut key) != 0 { return false }
+    let d = Daemon.new(dir, Board.count())
+    let workers = Vec.new_linear<Worker>()
+    while pressed(if d.hurried() { SOON_MS } else { POLL_MS }) is .Some(hit) {
+        let again = hit && d.press(now())
+        let left = Vec.new_linear<Worker>()
+        for w in move workers {
+            if again && w.work == .Panel { w.child.close_stdin() }
+            if try { w.child.wait_within(0)? is .None } catch { _ => false } { left.push_linear(move w); continue }
+            let Worker { work, child } = move w
+            let told = finish(move child)
+            d.ended(work, told, now())
+            if told is .Some(h) {
+                let missing = to_ask(mut d.asked_sites, dir, h.sites, now(), SITES)
+                if !missing.is_empty() { Desk.fetch_icons(missing) }
+            }
+        }
+        workers = move left
+        let count = Board.count()
+        let .Some(work) = d.next(count, now()) else { continue }
+        d.started(work, count, now())
+        let h = d.now.clone()
+        if work == .Capture { h.from = .Some(Desk.front()) }
+        if start(work, h) is .Some(w) { workers.push_linear(move w); continue }
+        // Nothing read that clip: it is still to be kept.
+        let seen = d.now.seen
+        d.ended(work, .None, now())
+        d.now.seen = seen
+    }
+    for w in move workers {
+        let Worker { child, .. } = move w
+        let _ = finish(move child)
+    }
+    true
+}
