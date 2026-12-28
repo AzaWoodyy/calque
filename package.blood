@@ -1,7 +1,7 @@
 /// Calque: a clipboard history for macOS, written entirely in Blood.
 Package {
     name: "calque"
-    version: "0.1.1"
+    version: "0.1.2"
     entry: "calque.main"
     toolchain: "0.0.25"
     deps: [
