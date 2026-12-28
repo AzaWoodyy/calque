@@ -1,0 +1,208 @@
+namespace calque
+
+/// A daemon that has cleaned the history, with the pasteboard at 10.
+priv fn rested() -> Daemon {
+    let d = Daemon.new(DIR, 10)
+    assert d.next(10, NOW) == .Some(.Prune)
+    d.started(.Prune, 10, NOW)
+    d.ended(.Prune, .Some(Handoff { seen: 10 }), NOW)
+    d
+}
+
+test "what the daemon and a worker tell each other comes back the same" {
+    let h = Handoff { seen: 42, empty_tries: 2, asked: true, asked_keys: true, closed: true, from: .Some(Source { name: "A = B, é", path: "/Applications/A = B.app" }) }
+    assert Handoff.read(h.words()) == .Some(h)
+    assert Handoff.read(Handoff { seen: -1 }.words()) == .Some(Handoff { seen: -1 })
+    let told = Handoff.read(["--site=a.fr", "something else", "--seen=3", "--site=b.fr"])
+    assert told == .Some(Handoff { seen: 3, sites: ["a.fr", "b.fr"] })
+    assert Handoff.read([]) is .None && Handoff.read(["--asked"]) is .None && Handoff.read(["--seen=x"]) is .None
+}
+
+test "each new clip is read once, and one that kills its reader is left alone" {
+    let d = rested()
+    assert d.next(10, NOW) is .None
+    assert d.next(11, NOW) == .Some(.Capture)
+    d.started(.Capture, 11, NOW)
+    // One reader at a time.
+    assert d.next(12, NOW) is .None
+    d.ended(.Capture, .Some(Handoff { seen: 11 }), NOW)
+    let later = NOW + POLL_MS
+    assert d.next(11, later) is .None && d.next(12, later) == .Some(.Capture)
+    d.started(.Capture, 12, later)
+    d.ended(.Capture, .None, later)
+    assert d.next(12, later + POLL_MS) is .None
+}
+
+test "an empty pasteboard is looked at three times, by three readers" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, FakeMac, sql.sqlite.Memory } {
+        ready()?
+        let d = Daemon.new(DIR, Board.count())
+        d.started(.Prune, Board.count(), NOW)
+        d.ended(.Prune, .None, NOW)
+        Fake.clear(false)
+        let at = NOW
+        for tries in [1u8, 2, 0] {
+            assert d.next(Board.count(), at) == .Some(.Capture)
+            d.started(.Capture, Board.count(), at)
+            let told = capture(DIR, d.now)
+            assert told.empty_tries == tries
+            d.ended(.Capture, .Some(told), at + 30)
+            // The app that emptied it has the time to fill it, however fast the reader was.
+            assert d.next(Board.count(), at + 30) is .None
+            at += POLL_MS
+        }
+        assert d.next(Board.count(), NOW) is .None
+        // Filled meanwhile, it is kept, with the app the daemon saw.
+        Fake.clear(false)
+        d.ended(.Capture, .Some(capture(DIR, d.now)), NOW)
+        Fake.copy(Paper { text: "tard" }, Source { name: "Elsewhere" })
+        let h = d.now.clone()
+        h.from = .Some(Source { name: "Safari" })
+        let told = capture(DIR, h)
+        assert told.seen == Board.count() && told.empty_tries == 0
+        let kept = load()?
+        assert kept.len() == 1 && kept[0].source.name == "Safari"
+    }
+}
+
+test "what the panel pastes is not a new clip" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, FakeMac, sql.sqlite.Memory } {
+        ready()?
+        let _ = add(DIR, Paper { text: "un", html: std.bytes.of_str("<b>un</b>") }, Source {}, NOW)?
+        for plain in [false, true] {
+            let d = rested()
+            d.now.seen = Board.count()
+            let _ = d.press(NOW)
+            assert d.next(Board.count(), NOW) == .Some(.Panel)
+            d.started(.Panel, Board.count(), NOW)
+            let s = State.resume(DIR, d.now)
+            open(mut s)
+            assert !s.is_over()
+            let _ = tell(mut s, .Paste { plain })
+            // The daemon leaves alone what the panel has just written.
+            assert Board.count() != d.now.seen && d.next(Board.count(), NOW) is .None
+            let _ = tell(mut s, .Focus(false))
+            assert s.is_over()
+            d.ended(.Panel, Handoff.read(s.handoff().words()), NOW)
+            assert d.next(Board.count(), NOW) is .None && d.now.asked_keys
+            assert load()?.len() == 1 && load()?[0].copies == 1
+        }
+    }
+}
+
+test "the panel asks macOS once, however many times it is started" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, FakeMac, sql.sqlite.Memory } {
+        ready()?
+        let _ = add(DIR, Paper { text: "un" }, Source {}, NOW)?
+        let d = rested()
+        // Only what was just sent to macOS keeps the process there a moment more.
+        for (trusted, sent) in [(false, true), (false, false), (true, true), (true, true)] {
+            Fake.set_trusted(trusted)
+            let s = State.resume(DIR, d.now)
+            open(mut s)
+            let _ = tell(mut s, .Paste { plain: false })
+            let _ = tell(mut s, .Focus(false))
+            assert s.is_over() && s.lingers == sent
+            d.started(.Panel, Board.count(), NOW)
+            d.ended(.Panel, .Some(s.handoff()), NOW)
+            // A clip read in between does not know about it, and must not undo it.
+            d.started(.Capture, Board.count(), NOW)
+            d.ended(.Capture, .Some(Handoff { seen: Board.count() }), NOW)
+        }
+        assert Fake.asked() == 1 && Fake.pastes() == 2 && Fake.asked_keys() == 1
+    }
+}
+
+test "the panel stays while it opens, shows or pastes, and leaves after" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, FakeMac, sql.sqlite.Memory } {
+        ready()?
+        let _ = add(DIR, Paper { text: "un" }, Source {}, NOW)?
+        let s = State.resume(DIR, Handoff {})
+        let _ = tell(mut s, .Toggle)
+        assert s.opening && !s.is_over()
+        let _ = tell(mut s, .Shown)
+        assert s.visible && !s.is_over()
+        let _ = tell(mut s, .Paste { plain: false })
+        // ⌘⇧V now is for another panel: this one finishes its paste.
+        let _ = tell(mut s, .Pressed)
+        assert !s.visible && !s.is_over() && !s.handoff().closed
+        let _ = tell(mut s, .PressPaste)
+        assert s.is_over() && Fake.pastes() == 1
+        for shown in [false, true] {
+            let again = State.resume(DIR, Handoff {})
+            let _ = tell(mut again, .Toggle)
+            if shown { let _ = tell(mut again, .Shown) }
+            let _ = tell(mut again, .Pressed)
+            assert again.is_over() && again.handoff().closed
+        }
+        let early = State.resume(DIR, Handoff {})
+        let _ = tell(mut early, .Pressed)
+        let _ = tell(mut early, .Toggle)
+        assert early.is_over() && early.handoff().closed
+    }
+}
+
+test "⌘⇧V opens the panel, closes it, and opens it again when it had already left" {
+    let d = rested()
+    assert !d.press(NOW)
+    d.started(.Panel, 10, NOW)
+    assert d.press(NOW)
+    d.ended(.Panel, .Some(Handoff { seen: 10, closed: true }), NOW)
+    assert d.next(10, NOW) is .None
+    // The panel was leaving by itself: the press is for the next one.
+    for (presses, closed, opens) in [(1u8, false, true), (2, true, true), (2, false, false), (3, true, false)] {
+        d.started(.Panel, 10, NOW)
+        for _i in 0..presses { let _ = d.press(NOW) }
+        d.ended(.Panel, .Some(Handoff { seen: 10, closed }), NOW)
+        assert (d.next(10, NOW) == .Some(.Panel)) == opens
+        if opens { d.started(.Panel, 10, NOW); d.ended(.Panel, .None, NOW) }
+    }
+}
+
+test "⌘⇧V waits a moment for the clip being read, then opens without it" {
+    let d = rested()
+    d.started(.Capture, 11, NOW)
+    let _ = d.press(NOW)
+    assert d.next(11, NOW + OPEN_WAIT_MS - 1) is .None
+    // It ended in time: the panel shows it.
+    let early = d.clone()
+    early.ended(.Capture, .Some(Handoff { seen: 11 }), NOW + 1)
+    assert early.next(11, NOW + 1) == .Some(.Panel)
+    // It did not: the panel does not read the same clip again, nor does its end undo what the panel did.
+    assert d.next(11, NOW + OPEN_WAIT_MS) == .Some(.Panel)
+    d.started(.Panel, 11, NOW + OPEN_WAIT_MS)
+    assert d.now.seen == 11
+    d.ended(.Panel, .Some(Handoff { seen: 12 }), NOW + 2_000)
+    d.ended(.Capture, .Some(Handoff { seen: 11 }), NOW + 3_000)
+    assert d.next(12, NOW + 3_000) is .None
+}
+
+test "the history is cleaned each hour, never beside another worker" {
+    let d = rested()
+    assert d.next(10, NOW + PRUNE_MS - 1) is .None
+    let later = NOW + PRUNE_MS
+    assert d.next(10, later) == .Some(.Prune)
+    d.started(.Prune, 10, later)
+    assert d.next(11, later) is .None
+    let _ = d.press(later)
+    assert d.next(11, later + OPEN_WAIT_MS * 10) is .None
+    d.ended(.Prune, .None, later)
+    assert d.next(11, later) == .Some(.Panel)
+    d.started(.Panel, 11, later)
+    assert d.next(11, later + PRUNE_MS) is .None
+}
+
+test "a site is asked for again after six hours, sixty at a time" {
+    provide { std.sys.MemFs } {
+        make_dirs(DIR)?
+        let asked: Map<str, i64> = Map.new<str, i64>()
+        assert to_ask(mut asked, DIR, ["a.fr", "a.fr", "", "b.fr"], NOW, SITES) == ["a.fr", "b.fr"]
+        assert to_ask(mut asked, DIR, ["a.fr", "b.fr"], NOW + ASK_AGAIN_MS - 1, SITES).is_empty()
+        std.sys.Fs.write_atomic(icon_path(DIR, "a.fr"), [1])?
+        assert to_ask(mut asked, DIR, ["a.fr", "b.fr"], NOW + ASK_AGAIN_MS, SITES) == ["b.fr"]
+        // Those left out are asked for the next time.
+        let many = ["s$i.fr" for i in 0..70]
+        assert to_ask(mut asked, DIR, many, NOW, SITES).len() == 60
+        assert to_ask(mut asked, DIR, many, NOW, SITES).len() == 10
+    }
+}

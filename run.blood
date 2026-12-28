@@ -1,10 +1,8 @@
-/// The window: opens it hidden, listens to ⌘⇧V, watches the pasteboard and feeds it images.
+/// The window: opens it, watches the pasteboard while it is there, feeds it images, and ends with it.
 namespace calque
 
-/// The V key.
-const HOTKEY_CODE: u32 = 9
-const POLL_MS: i64 = 400
-const PRUNE_MINUTES: i64 = 60
+/// How long to stay after sending keys or a request to macOS, which looks at who sent them.
+const LINGER_MS: i64 = 150
 /// The panel sits a little above the middle of the screen.
 const HEIGHT_SHARE: f32 = 0.56
 
@@ -71,15 +69,11 @@ priv fn send_images(s: State, mut pics: Pictures, mut w: ui.Window) -> bool need
     sent
 }
 
-/// Frees every image. The window holds 256 at most, and the app runs for weeks.
-priv fn drop_images(mut pics: Pictures, mut w: ui.Window) needs { ui.WindowHost } {
-    for (_, p) in pics.all.entries() { w.release_image(p.id) }
-    pics = Pictures {}
-}
-
-/// What a run does besides being the app: used to look at the panel without pressing keys.
+/// What a run does besides showing the panel: used to look at it without pressing keys.
 pub struct Plan {
-    pub show: bool = false
+    /// What the daemon tells the panel it starts. It says that ⌘⇧V was pressed again by closing the
+    /// standard input.
+    pub daemon: Option<Handoff> = .None
     /// Messages sent one after the other once the panel is open.
     pub script: Vec<Msg> = []
     /// Then takes a picture of the window there and quits.
@@ -88,34 +82,29 @@ pub struct Plan {
     pub fonts: str = "fonts"
 }
 
-/// Runs the app until it is told to quit. Returns false when macOS refuses the ⌘⇧V hotkey.
-pub fn run(dir: str, move plan: Plan) -> bool needs { ui.WindowHost, Board, Desk, sql.Db, std.sys.Fs, std.sys.Clock } {
-    let s = State.new(dir)
+/// Shows the panel until it closes, and returns what the daemon must know then.
+pub fn run(dir: str, move plan: Plan) -> Handoff needs { ui.WindowHost, Board, Desk, sql.Db, std.sys.Fs, std.sys.Clock } {
+    let s = State.resume(dir, if plan.daemon is .Some(h) { h.clone() } else { Handoff { seen: Board.count() } })
     let pics = Pictures {}
-    s.seen = Board.count()
     let r = ui.app.Runner.open<ui.app.Main, Msg>()
     defer r.close()
     r.set_quit_policy(.Explicit)
     for (face, name) in FONTS { r.font(face, "${plan.fonts}/$name.ttf") }
     let ready = false
-    let hotkey = true
     let next_step: u64 = 0
     let rest: u64 = 0
+    // The first turn only makes the window: nothing to wait for.
+    r.wake_now()
     while r.next(mut s, { s, mut sh =>
         sh.window_with(ui.app.MAIN, "Calque", spec(s))
         sh.on_change() { info => .Focus(info.focused) }
         sh.every("poll", std.time.millis(POLL_MS), .Tick)
-        sh.every("prune", std.time.millis(PRUNE_MINUTES * 60_000), .Prune)
+        if plan.daemon is .Some(_) && !s.pressed { sh.fd(0, .Pressed) }
     }, { _, s, mut v => draw(s, pics, mut v) }, { mut s, move m, mut cmds => s.update(move m, mut cmds) }) {
         if !ready {
-            ready = r.with_window(ui.app.MAIN) { mut w =>
-                hotkey = w.register_hotkey(HOTKEY, HOTKEY_CODE, ui.Mods { cmd: true, shift: true })
-                let _ = w.set_dock_icon_visible(false)
-            }
-            let _ = r.send(mut s, ui.app.MAIN, .Prune) { mut s, move m, mut cmds => s.update(move m, mut cmds) }
-            // Opens the way ⌘⇧V does: an event sent to the hidden window.
-            if plan.show { let _ = r.with_window(ui.app.MAIN) { mut w => let _ = w.post_event(ui.engine.EV_HOTKEY, 0, HOTKEY.to_i32(), 0) } }
-            if !hotkey && !plan.show { return false }
+            ready = r.with_window(ui.app.MAIN) { mut w => let _ = w.set_dock_icon_visible(false) }
+            if !ready { break }
+            let _ = r.send(mut s, ui.app.MAIN, .Toggle) { mut s, move m, mut cmds => s.update(move m, mut cmds) }
         }
         if s.opening || s.visible {
             let sent = false
@@ -129,11 +118,8 @@ pub fn run(dir: str, move plan: Plan) -> bool needs { ui.WindowHost, Board, Desk
             if s.opening { let _ = r.send(mut s, ui.app.MAIN, .Shown) { mut s, move m, mut cmds => s.update(move m, mut cmds) } }
             if sent { r.invalidate(ui.app.MAIN) }
         }
-        // A paste goes first: it waits for the next turn.
-        if !s.opening && !s.visible && !s.pasting && !pics.all.is_empty() {
-            let _ = r.with_window(ui.app.MAIN) { mut w => drop_images(mut pics, mut w) }
-        }
-        if plan.show && s.visible {
+        if s.is_over() { break }
+        if s.visible && (next_step < plan.script.len() || !plan.shot.is_empty()) {
             // A few turns between two steps, so that the window has drawn the last one.
             rest += 1
             r.wake_now()
@@ -145,10 +131,12 @@ pub fn run(dir: str, move plan: Plan) -> bool needs { ui.WindowHost, Board, Desk
                     let _ = r.send(mut s, ui.app.MAIN, move m) { mut s, move m, mut cmds => s.update(move m, mut cmds) }
                 } else if !plan.shot.is_empty() {
                     let _ = r.with_window(ui.app.MAIN) { mut w => let _ = w.screenshot(plan.shot) }
-                    return true
+                    break
                 }
             }
         }
     }
-    true
+    r.close()
+    if s.lingers { std.sys.Clock.sleep(std.time.millis(LINGER_MS)) }
+    s.handoff()
 }

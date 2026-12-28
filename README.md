@@ -120,6 +120,8 @@ Run the tests with `blood test`. To see the panel with sample clips:
 blood build calque.demo.main -o /tmp/calque-demo && /tmp/calque-demo -
 ```
 
+Calque waits in about 5 MB. Keeping a clip, cleaning the history and showing the panel each run in a process of their own, which ends with the work and gives its memory back.
+
 | File | Holds |
 |---|---|
 | `app.blood` | What the panel shows, and what each key does to it |
@@ -130,7 +132,8 @@ blood build calque.demo.main -o /tmp/calque-demo && /tmp/calque-demo -
 | `store.blood` | The history: one SQLite file, and one folder for the images |
 | `sites.blood` | The logos of the sites, fetched by a separate process |
 | `mac.blood` | What Calque asks of macOS: the pasteboard, the desktop, the paste |
-| `run.blood`, `main.blood` | The window, ⌘⇧V, and the start of the app |
+| `daemon.blood` | What stays in memory: ⌘⇧V, the pasteboard's count, and the start of the other processes |
+| `run.blood`, `main.blood` | The window, and the start of each process |
 | `fake.blood`, `demo.blood` | A pretend Mac for the tests, and the panel with sample clips |
 | `bundle.blood` | The app, its icon, its signature and its installation |
 | `icon/` | The icon, and its simpler drawing for 16 and 32 pixels |

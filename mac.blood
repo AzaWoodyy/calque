@@ -374,14 +374,16 @@ pub fn fonts_dir() -> str needs { Mac, objc.AutoreleasePool } {
     "${me[0..at]}/Contents/Resources/Fonts"
 }
 
-pub layer Desk.Live: Desk needs { Mac, objc.AutoreleasePool, std.sys.Process, std.sys.Stdio } {
+/// A worker does not fetch logos: it tells the daemon, which knows when each was last asked for.
+pub layer Desk.Live(worker: bool): Desk needs { Mac, objc.AutoreleasePool, std.sys.Process, std.sys.Stdio } {
     fn fetch_icons(sites: Vec<str>) {
+        if worker { report(["--site=$s" for s in sites]); return }
         let me = my_path()
         if me.is_empty() { return }
         // The shell leaves at once and launchd adopts what it started: nothing to wait for here.
         let cmd = std.sys.command("/bin/sh")
         for a in ["-c", "\"$$0\" --icons \"$$@\" >/dev/null 2>&1 &", me] { std.sys.arg(mut cmd, a) }
-        for s in sites { std.sys.arg(mut cmd, s) }
+        for i in 0..std.num.min(sites.len(), SITES) { std.sys.arg(mut cmd, sites[i]) }
         let _ = try std.sys.Process.run_status(cmd)
     }
 
